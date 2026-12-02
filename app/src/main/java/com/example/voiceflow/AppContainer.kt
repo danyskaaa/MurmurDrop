@@ -3,6 +3,7 @@ package com.example.voiceflow
 import android.content.Context
 import com.example.voiceflow.data.preferences.AppPreferences
 import com.example.voiceflow.data.preferences.SecureStorage
+import com.example.voiceflow.data.preferences.UsageStore
 import com.example.voiceflow.data.remote.ConnectionTester
 import com.example.voiceflow.data.remote.GeminiApi
 import com.example.voiceflow.data.remote.GeminiCleanupClient
@@ -26,6 +27,7 @@ class AppContainer(context: Context) {
 
     val secureStorage = SecureStorage(context)
     val appPreferences = AppPreferences(context)
+    val usageStore = UsageStore(context)
 
     val httpClient: OkHttpClient by lazy { HttpClientFactory.create(BuildConfig.DEBUG) }
     val connectionTester: ConnectionTester by lazy { ConnectionTester(httpClient) }

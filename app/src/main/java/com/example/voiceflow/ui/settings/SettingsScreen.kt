@@ -91,6 +91,7 @@ import com.example.voiceflow.util.findActivity
 @Composable
 fun SettingsScreen(viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory)) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val usage by viewModel.usage.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val overlayRunning by OverlayForegroundService.running.collectAsStateWithLifecycle()
 
@@ -133,6 +134,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel(factory = SettingsVi
                     onToggle = toggleService,
                 )
                 if (state.missingSteps.isNotEmpty()) SetupNotice(state.missingSteps)
+                UsageCard(usage)
 
                 PermissionsGroup(
                     permissions = state.permissions,

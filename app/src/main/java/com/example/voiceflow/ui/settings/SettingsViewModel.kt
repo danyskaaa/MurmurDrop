@@ -1,5 +1,9 @@
 package com.example.voiceflow.ui.settings
 
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.SharingStarted
+import com.example.voiceflow.domain.stats.UsageHistory
+import com.example.voiceflow.data.preferences.UsageStore
 import android.app.Application
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -77,7 +81,12 @@ class SettingsViewModel(
     private val connectionTester: ConnectionTester,
     private val modelCatalog: ModelCatalog,
     private val applicationScope: CoroutineScope,
+    usageStore: UsageStore,
 ) : ViewModel() {
+
+    /** Local usage statistics (words, recording time, streaks), shown on the main screen. */
+    val usage: StateFlow<UsageHistory> =
+        usageStore.history.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UsageHistory())
 
     private val _uiState = MutableStateFlow(SettingsUiState(permissions = Permissions.current(app)))
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
@@ -249,7 +258,7 @@ class SettingsViewModel(
             initializer {
                 val app = this[APPLICATION_KEY] as MurmurDropApp
                 val c = app.container
-                SettingsViewModel(app, c.appPreferences, c.secureStorage, c.connectionTester, c.modelCatalog, c.applicationScope)
+                SettingsViewModel(app, c.appPreferences, c.secureStorage, c.connectionTester, c.modelCatalog, c.applicationScope, c.usageStore)
             }
         }
     }

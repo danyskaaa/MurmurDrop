@@ -45,6 +45,7 @@ import com.example.voiceflow.ui.overlay.OverlayWindowSize
 import com.example.voiceflow.ui.theme.MurmurDropTheme
 import com.example.voiceflow.util.Permissions
 import com.example.voiceflow.util.copyToClipboard
+import com.example.voiceflow.domain.stats.UsageFormat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -269,8 +270,9 @@ class OverlayForegroundService : LifecycleService(), SavedStateRegistryOwner {
             return
         }
         val samples = levelSamples.toList()
+        val durationMs = SystemClock.elapsedRealtime() - recordingStartedAt
         state.value = OverlayState.Processing
-        processingJob = lifecycleScope.launch { process(file, samples) }
+        processingJob = lifecycleScope.launch { process(file, samples, durationMs) }
     }
 
     private fun cancelRecording() {
@@ -280,7 +282,7 @@ class OverlayForegroundService : LifecycleService(), SavedStateRegistryOwner {
         state.value = OverlayState.Idle
     }
 
-    private suspend fun process(file: File, samples: List<LoudSpeech.Sample>) {
+    private suspend fun process(file: File, samples: List<LoudSpeech.Sample>, durationMs: Long) {
         val result = try {
             container.voicePipeline.process(file, samples)
         } catch (e: CancellationException) {
@@ -296,6 +298,7 @@ class OverlayForegroundService : LifecycleService(), SavedStateRegistryOwner {
             is PipelineResult.Success -> {
                 if (BuildConfig.DEBUG) Log.d(TAG, "raw=\"${result.rawTranscript}\" cleaned=\"${result.text}\"")
                 deliver(result)
+                recordUsage(result.text, durationMs)
             }
             PipelineResult.NoSpeech -> showError("No speech detected")
             is PipelineResult.Failure -> showTransient(OverlayState.Error(result.failure.message), LONG_MESSAGE_MS)
@@ -323,6 +326,13 @@ class OverlayForegroundService : LifecycleService(), SavedStateRegistryOwner {
                 showTransient(OverlayState.Done("$action. Cleanup model switched to ${result.switchedModel}"), LONG_MESSAGE_MS)
             else -> showTransient(OverlayState.Done(action), DONE_DISPLAY_MS)
         }
+    }
+
+    /** Local usage stats: one completed session (cancelled recordings never get here). */
+    private fun recordUsage(text: String, durationMs: Long) {
+        val words = UsageFormat.countWords(text)
+        val seconds = (durationMs + 500) / 1000
+        container.applicationScope.launch { container.usageStore.recordSession(words, seconds) }
     }
 
     private fun showError(message: String) = showTransient(OverlayState.Error(message), ERROR_DISPLAY_MS)
