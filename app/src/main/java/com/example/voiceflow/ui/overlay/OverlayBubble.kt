@@ -55,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -125,6 +126,8 @@ private val DragDotSize = 12.dp
 private val BackdropWidth = VizFieldWidth - 16.dp
 private val BackdropHeight = 60.dp
 private val BackdropTint = Color(0xFF0B0B12)
+/** What is left of the backdrop in silence. */
+private const val BackdropQuietAlpha = 0.03f
 
 // One motion language for every state change: the same low-bounce spring for all sizes and the
 // same fade for all opacity changes, so nothing moves at a different pace or overshoots alone.
@@ -374,6 +377,7 @@ private fun BoxScope.RecordingStack(
     val knob = remember { Animatable(0f) } // ✕ swelling out of the strip's head, and its icon
     val timer = remember { Animatable(0f) }
     val panel = remember { Animatable(0f) }
+    val energy = remember { mutableFloatStateOf(0f) } // written by the visualizer, read by the backdrop
     LaunchedEffect(expanded) {
         if (expanded) {
             launch { flow.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 260f)) }
@@ -391,14 +395,20 @@ private fun BoxScope.RecordingStack(
     val m = merge()
     val mc = m.coerceIn(0f, 1f)
 
-    // Soft backdrop: a horizontal band along the field's center line, solid on that line and fading
-    // to fully transparent towards every edge (two gradients multiplied in an offscreen layer).
+    // Soft backdrop: a horizontal band along the field's center line, fading to fully transparent
+    // towards every edge (two gradients multiplied in an offscreen layer). It follows the voice
+    // energy behind the dots: nearly invisible and narrow in silence, darker and wider when loud.
+    // Read in the layer block only, so it never recomposes. Drawn first, under ✓ and ✕.
     if (panel.value > 0.001f) {
         Canvas(
             Modifier
                 .anchorPlaced(dir, width = { BackdropWidth }, height = { BackdropHeight }, shift = { VizCenter })
                 .graphicsLayer {
-                    alpha = panel.value * sideFade(dir())
+                    val e = energy.floatValue.coerceIn(0f, 1f)
+                    val strength = smoothstep(0.02f, 0.6f, e)
+                    alpha = panel.value * sideFade(dir()) * (BackdropQuietAlpha + (1f - BackdropQuietAlpha) * strength)
+                    scaleX = 0.55f + 0.5f * strength
+                    scaleY = 0.45f + 0.35f * strength + 0.3f * e
                     compositingStrategy = CompositingStrategy.Offscreen
                 },
         ) {
@@ -406,7 +416,7 @@ private fun BoxScope.RecordingStack(
                 Brush.verticalGradient(
                     0f to Color.Transparent,
                     0.22f to BackdropTint.copy(alpha = 0.3f),
-                    0.5f to BackdropTint, // fully opaque center line
+                    0.5f to BackdropTint, // center line: opaque at full voice
                     0.78f to BackdropTint.copy(alpha = 0.3f),
                     1f to Color.Transparent,
                 ),
@@ -443,6 +453,7 @@ private fun BoxScope.RecordingStack(
                 accent = accent,
                 spineLength = VizWidth,
                 spineThickness = StripHeight,
+                energy = energy,
                 modifier = Modifier.fillMaxSize(),
             )
         }

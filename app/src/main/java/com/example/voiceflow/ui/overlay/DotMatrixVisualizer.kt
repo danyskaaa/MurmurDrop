@@ -3,6 +3,7 @@ package com.example.voiceflow.ui.overlay
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +53,8 @@ fun DotMatrixVisualizer(
     spineLength: Dp,
     spineThickness: Dp,
     modifier: Modifier = Modifier,
+    /** Receives the eased voice energy (0..1) once per frame; drives the backdrop in sync with the dots. */
+    energy: MutableFloatState? = null,
 ) {
     val motion = remember { Motion() }
     var frame by remember { mutableLongStateOf(0L) }
@@ -61,7 +64,10 @@ fun DotMatrixVisualizer(
         var last = -1L
         while (true) {
             withFrameNanos { now ->
-                if (last >= 0) motion.step(((now - last) / 1e9f).coerceIn(0f, 0.1f), currentLevel().coerceIn(0f, 1f))
+                if (last >= 0) {
+                    motion.step(((now - last) / 1e9f).coerceIn(0f, 0.1f), currentLevel().coerceIn(0f, 1f))
+                    energy?.floatValue = motion.glow
+                }
                 last = now
                 frame = now // invalidates the Canvas only (draw phase)
             }
@@ -147,12 +153,16 @@ private class Motion {
     var idlePhase = 0f
         private set
     val history = FloatArray(HISTORY)
+    /** [env] eased further (slower release), so the backdrop swells with speech without flickering. */
+    var glow = 0f
+        private set
     private var slow = 0f
     private var sinceSample = 0f
 
     fun step(dt: Float, target: Float) {
         val tau = if (target > env) ATTACK_S else RELEASE_S
         env += (target - env) * (1f - exp(-dt / tau))
+        glow += (env - glow) * (1f - exp(-dt / (if (env > glow) GLOW_ATTACK_S else GLOW_RELEASE_S)))
         slow += (env - slow) * (1f - exp(-dt / SLOW_S))
         // Bounce on transients: rises with the onset, then decays fast.
         onset = max((env - slow).coerceAtLeast(0f), onset * exp(-dt / ONSET_DECAY_S))
@@ -177,6 +187,8 @@ private const val SAMPLE_INTERVAL_S = 0.03f
 private const val ATTACK_S = 0.015f
 private const val RELEASE_S = 0.09f
 private const val SLOW_S = 0.3f
+private const val GLOW_ATTACK_S = 0.07f
+private const val GLOW_RELEASE_S = 0.32f
 private const val ONSET_DECAY_S = 0.08f
 
 /** Core → body → rim colors derived from the accent. */
