@@ -18,7 +18,7 @@
   G.cancelCenter = G.stripStart + G.vizW + G.gap + G.cancel / 2;
 
   const COLORS = {
-    accent: "#8B7CF6", accentDeep: "#6A4FF5", strip: "rgba(28,28,34,0.9)", stripSolid: "#1C1C22",
+    accent: "#3B82F6", accentDeep: "#2563EB", strip: "rgba(28,28,34,0.9)", stripSolid: "#1C1C22",
     band: "rgba(11,11,18,1)", white: "#FFFFFF",
   };
 
@@ -38,6 +38,9 @@
   const cleanOut = document.getElementById("clean");
   const loudBtn = document.getElementById("loud");
   const resetBtn = document.getElementById("reset");
+  const recordBtn = document.getElementById("record");
+  const confirmBtn = document.getElementById("confirm");
+  const morphBtn = document.getElementById("morph");
 
   const W = 320, H = 660;
 
@@ -201,6 +204,7 @@
 
   function finish() {
     clearTimers();
+    if (S.dragging) release(S.dockedRight ? W : 0);
     S.mode = "processing";
     collapse();
     A.size.to(G.mic, 480, 0.86);
@@ -226,6 +230,7 @@
 
   function cancel() {
     clearTimers();
+    if (S.dragging) release(S.dockedRight ? W : 0);
     S.mode = "idle";
     S.words = [];
     rawOut.innerHTML = '<span class="muted">Cancelled</span>';
@@ -273,6 +278,7 @@
     clearTimers();
     speech = null;
     Object.assign(S, { mode: "idle", words: [], injected: "", dragging: false, loudNext: false, dockedRight: true });
+    morphBtn.setAttribute("aria-pressed", "false");
     setLoud(false);
     for (const k of ["flow", "knob", "timer", "panel", "merge", "pill"]) A[k].snap(0);
     A.dir.snap(1);
@@ -294,6 +300,9 @@
     hint.textContent = text;
     hMain.setAttribute("aria-label", S.mode === "recording" ? "Finish and insert" : "Start dictation");
     hCancel.tabIndex = S.mode === "recording" ? 0 : -1;
+    recordBtn.textContent = S.mode === "recording" ? "Cancel recording" : "Start recording";
+    recordBtn.disabled = S.mode === "processing";
+    confirmBtn.disabled = S.mode !== "recording";
   }
 
   // ---------- Pointer: tap vs. drag on the overlay ----------
@@ -323,18 +332,39 @@
     const { moved, target } = press;
     press = null;
     if (moved) {
-      S.dragging = false;
-      A.merge.to(0, 220, 0.5); // bouncy split back into buttons + strip
-      const flungX = A.x.t + A.x.vel * 0.12;
-      S.dockedRight = flungX > W / 2;
-      A.dir.to(S.dockedRight ? 1 : -1, 300, 0.8);
-      A.x.to(S.dockedRight ? W - G.inset : G.inset, 400, 0.5);
-      A.y.to(Math.min(H - 110, Math.max(110, A.y.t + A.y.vel * 0.12)), 400, 0.5);
-      snapping = true;
+      release(A.x.t + A.x.vel * 0.12);
     } else {
       activate(target);
     }
   }
+  // Let go: split back into buttons + strip on a bouncy spring and dock to the nearer edge.
+  function release(flungX) {
+    S.dragging = false;
+    morphBtn.setAttribute("aria-pressed", "false");
+    A.merge.to(0, 220, 0.5);
+    S.dockedRight = flungX > W / 2;
+    A.dir.to(S.dockedRight ? 1 : -1, 300, 0.8);
+    A.x.to(S.dockedRight ? W - G.inset : G.inset, 400, 0.5);
+    A.y.to(Math.min(H - 110, Math.max(110, A.y.t + A.y.vel * 0.12)), 400, 0.5);
+    snapping = true;
+  }
+
+  // The Drag / Morph toggle: lift the bubble to the middle (folded), then drop it on the other side.
+  function toggleMorph() {
+    if (!S.dragging) {
+      if (S.mode !== "recording") { focusField(true); startRecording(); }
+      S.dragging = true;
+      morphBtn.setAttribute("aria-pressed", "true");
+      A.merge.to(1, 520, 0.82);
+      A.x.to(W / 2, 260, 0.62);
+      A.y.to(A.y.t - 60, 260, 0.62);
+      hint.textContent = "Folded into a line between two dots. Press Drag / Morph again to drop it on the other side.";
+    } else {
+      release(S.dockedRight ? 0 : W);
+      updateHint();
+    }
+  }
+
   function rubber(v, min, max) {
     const limit = 40;
     const resist = (o) => limit * (1 - 1 / (o / limit + 1));
@@ -367,6 +397,12 @@
   send.addEventListener("click", sendMessage);
   loudBtn.addEventListener("click", () => setLoud(!S.loudNext));
   resetBtn.addEventListener("click", reset);
+  recordBtn.addEventListener("click", () => {
+    if (S.mode === "recording") cancel();
+    else if (S.mode !== "processing") { focusField(true); startRecording(); }
+  });
+  confirmBtn.addEventListener("click", () => { if (S.mode === "recording") finish(); });
+  morphBtn.addEventListener("click", toggleMorph);
 
   // ---------- Drawing ----------
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
@@ -420,7 +456,7 @@
         if (grow <= 0.05) continue;
         const t = clamp01(d / maxR);
         ctx.globalAlpha = alpha * (1 - 0.25 * t);
-        ctx.fillStyle = t < 0.35 ? "#B9AEFB" : COLORS.accent;
+        ctx.fillStyle = t < 0.35 ? "#93C5FD" : COLORS.accent;
         ctx.beginPath(); ctx.arc(cx + px, cy + py, r * (1 - 0.2 * t) * grow, 0, Math.PI * 2); ctx.fill();
       }
     }
@@ -514,7 +550,7 @@
     const p = A.panel.v;
     if (p > 0.002) {
       const vx = at(G.vizCenter);
-      drawBand(vx, ay, p * side);
+      drawBand(vx, ay, p * side * (1 - 0.85 * mc)); // fades while folded, so the line reads clean
       drawVisualizer(vx, ay, p * (1 - 0.35 * mc) * side, 0.8 + 0.2 * p, A.level.v, now);
     }
 
