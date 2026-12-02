@@ -18,7 +18,7 @@
   G.cancelCenter = G.stripStart + G.vizW + G.gap + G.cancel / 2;
 
   const COLORS = {
-    accent: "#3B82F6", accentDeep: "#2563EB", strip: "rgba(28,28,34,0.9)", stripSolid: "#1C1C22",
+    accent: "#4C8DF6", accentDeep: "#0B57D0", strip: "rgba(28,28,34,0.9)", stripSolid: "#1C1C22",
     band: "rgba(11,11,18,1)", white: "#FFFFFF",
   };
 
@@ -456,7 +456,7 @@
         if (grow <= 0.05) continue;
         const t = clamp01(d / maxR);
         ctx.globalAlpha = alpha * (1 - 0.25 * t);
-        ctx.fillStyle = t < 0.35 ? "#93C5FD" : COLORS.accent;
+        ctx.fillStyle = t < 0.35 ? "#A8C7FA" : COLORS.accent;
         ctx.beginPath(); ctx.arc(cx + px, cy + py, r * (1 - 0.2 * t) * grow, 0, Math.PI * 2); ctx.fill();
       }
     }
@@ -645,6 +645,13 @@
     }
   }
   let lastSecs = 0;
+
+  // A small API for the chapter tour (tour.js) to drive the same demo.
+  window.MurmurDemo = {
+    reset, focusField, startRecording, finish, cancel, toggleMorph, setLoud,
+    get mode() { return S.mode; },
+    get dragging() { return S.dragging; },
+  };
 
   reset();
   last = performance.now();

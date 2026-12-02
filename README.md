@@ -11,8 +11,9 @@
 </p>
 
 <p align="center">
-  <a href="https://danyskaaa.github.io/MurmurDrop/"><b>Live interactive demo</b></a> ·
+  <a href="https://danyskaaa.github.io/MurmurDrop/"><b>Live demo</b></a> ·
   <a href="#features">Features</a> ·
+  <a href="#usage-stats">Usage stats</a> ·
   <a href="#getting-started">Getting started</a> ·
   <a href="#android">Android</a>
 </p>
@@ -36,12 +37,24 @@
 | **Keeps your emphasis** | Say a word noticeably louder and it comes back in CAPS. |
 | **Drops text in place** | The accessibility service inserts it into the focused field. If a field refuses, it's on your clipboard. |
 | **Moves out of the way** | Drag it anywhere. While recording it folds into a line between two dots and springs to the nearest edge. |
+| **Counts your progress** | Words spoken, time recorded and your streak of days in a row, for All time or This week. Stored only on your phone. |
 
 <p align="center">
   <img src="docs/assets/overlay-states.svg" alt="Overlay states: docked dot, mic button, recording with the timer strip, dragging" width="100%">
 </p>
 
-Try all of these on the [live demo](https://danyskaaa.github.io/MurmurDrop/): start recording, use **Loud voice (CAPS)**, fold it with **Drag / Morph**, and press **Confirm** to drop the text into the chat box.
+Try all of these on the [live demo](https://danyskaaa.github.io/MurmurDrop/#tour): play the four-chapter tour, or take over with **Start recording**, **Loud voice (CAPS)**, **Drag / Morph** and **Confirm** to drop the text into the chat box.
+
+## Usage stats
+
+The main screen has a **Your dictation** card with an **All time / This week** toggle:
+
+- **Words spoken** in finished dictations (cancelled recordings never count)
+- **Recording time**, formatted like `42s`, `4m 15s` or `1h 12m`
+- **Streak**: consecutive days with at least one dictation, with your best streak
+- **This week**: the last 7 days, with a bar per day
+
+Stats live in a local DataStore file, separate from settings and API keys. There is no analytics of any kind. ([See it on the site](https://danyskaaa.github.io/MurmurDrop/#stats).)
 
 ## How it works
 
