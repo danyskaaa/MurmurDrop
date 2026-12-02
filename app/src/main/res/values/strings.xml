@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">MurmurDrop</string>
+    <string name="accessibility_service_label">MurmurDrop text input</string>
+    <string name="accessibility_service_description">Lets MurmurDrop find the text field you are typing in and insert your dictated, cleaned-up text into it. MurmurDrop only reads the focused input field and does not collect or store screen content.</string>
+    <string name="overlay_notification_channel">Dictation overlay</string>
+    <string name="overlay_notification_text">Tap the floating mic to dictate</string>
+</resources>

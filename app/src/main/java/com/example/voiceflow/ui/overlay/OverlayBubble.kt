@@ -1,0 +1,657 @@
+package com.example.voiceflow.ui.overlay
+
+import android.os.SystemClock
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import kotlinx.coroutines.launch
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.voiceflow.domain.model.OverlayState
+import kotlin.math.roundToInt
+
+/** How much of the idle bubble to show, based on what the user can type into right now. */
+enum class OverlayPresentation { HIDDEN, DOT, FULL }
+
+// Geometry. Everything is positioned from one point: the circle's center, AnchorInset from the
+// docked edge and on the vertical center. Nothing moves that point, so nothing jumps.
+private val AnchorInset = ANCHOR_INSET_DP.dp
+private val DotSize = 18.dp
+private val ButtonSize = 56.dp
+private val ConfirmSize = 48.dp
+
+// Recording layout (inward = away from the docked edge), three separate pieces with clear gaps:
+// [✓ on the anchor] gap [strip with the timer, over the particle field] gap [Cancel ✕].
+// Compact: ✕'s outer edge is 168dp from the anchor.
+private val CancelSize = 36.dp
+/** Air between each button and the strip; nothing ever runs under ✓ or ✕ at rest. */
+private val ButtonGap = 6.dp
+/** Strip thickness = the timer's container height: the strip *is* the timer's background. */
+private val StripHeight = 20.dp
+private val TimerWidth = 52.dp
+/** The strip and the particle field share this span between the two buttons. */
+private val VizWidth = 96.dp
+private val VizFieldHeight = 104.dp
+/** The dot field reaches under ✓ and ✕ (they are drawn on top), so dots radiate past the strip's ends. */
+private val VizFieldWidth = VizWidth + (ButtonGap + CancelSize / 2) * 2
+/** Where the strip starts: just past ✓'s edge (30dp). */
+private val StripStart = ConfirmSize / 2 + ButtonGap
+/** Center of the strip, the field and the timer (78dp). */
+private val VizCenter = StripStart + VizWidth / 2
+/** Center of ✕ (150dp). */
+private val CancelCenter = StripStart + VizWidth + ButtonGap + CancelSize / 2
+private val StripFill = Color(0xFF1C1C22)
+private const val StripAlpha = 0.9f
+
+// Drag morph: the strip thins to a line; ✓ and ✕ shrink to small dots flanking its two ends.
+private val LineThickness = 4.dp
+private val DragDotSize = 12.dp
+
+// Horizontal band behind the field's center line: solid in the middle, transparent at every edge.
+private val BackdropWidth = VizFieldWidth - 16.dp
+private val BackdropHeight = 60.dp
+private val BackdropTint = Color(0xFF0B0B12)
+
+// One motion language for every state change: the same low-bounce spring for all sizes and the
+// same fade for all opacity changes, so nothing moves at a different pace or overshoots alone.
+private val SizeSpring = spring<Dp>(dampingRatio = 0.86f, stiffness = 480f)
+private val FadeSpec: FiniteAnimationSpec<Float> = tween(180, easing = FastOutSlowInEasing)
+
+private enum class CircleContent { NONE, MIC, CONFIRM, PROGRESS }
+
+/**
+ * The whole overlay, laid out inside a fixed-size window (see [OverlayWindow]):
+ * - a primary circle that morphs dot (18dp) → mic button (56dp) → confirm ✓ (48dp) in place;
+ * - while recording: ✓ (exactly where the dot/mic was), then the timer strip over the particle
+ *   field, then the Cancel ✕ button, separated by small gaps;
+ * - a message pill that unfolds from the same spot.
+ */
+@Composable
+fun OverlayBubble(
+    state: OverlayState,
+    presentation: OverlayPresentation,
+    level: Float,
+    accent: Color,
+    dockedRight: Boolean,
+    dragging: Boolean,
+    onMicClick: () -> Unit,
+    onConfirmClick: () -> Unit,
+    onCancelClick: () -> Unit,
+    onDismissMessage: () -> Unit,
+) {
+    val recording = state as? OverlayState.Recording
+    val processing = state == OverlayState.Processing
+    val hasMessage = state is OverlayState.Error || state is OverlayState.Done
+
+    // Keep the last recording/message so their content stays put while they animate out.
+    val lastRecording = remember { arrayOfNulls<OverlayState.Recording>(1) }
+    if (recording != null) lastRecording[0] = recording
+    val lastMessage = remember { arrayOfNulls<OverlayState>(1) }
+    if (hasMessage) lastMessage[0] = state
+
+    // ✓ pulse: a snappy spring (keeps velocity between level updates). The particle field gets
+    // the raw level and runs its own fast-attack / short-release envelope per frame.
+    val smoothLevel by animateFloatAsState(
+        targetValue = if (recording != null) level else 0f,
+        animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium),
+        label = "level",
+    )
+
+    // Drag-while-recording morph: 0 = ✕ / timer / ✓ stack, 1 = one horizontal line through the
+    // middle of the particle field. Converges quickly when the drag starts; splits back on a
+    // bouncy spring when the finger lifts. Recording itself is untouched.
+    val merge = remember { Animatable(0f) }
+    val merged = recording != null && dragging
+    LaunchedEffect(merged) {
+        if (merged) {
+            merge.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 520f))
+        } else {
+            merge.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow))
+        }
+    }
+
+    // Docking side as a continuous direction (+1 right, -1 left): when a drag is released on the
+    // other half of the screen, the content mirrors smoothly around the circle while the window
+    // springs across, instead of flipping in one frame.
+    val dirState = animateFloatAsState(
+        targetValue = if (dockedRight) 1f else -1f,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = 300f),
+        label = "dockDirection",
+    )
+    val dir = { dirState.value }
+
+    Box(Modifier.fillMaxSize()) {
+        RecordingStack(
+            expanded = recording != null,
+            startedAt = lastRecording[0]?.startedAtElapsed ?: 0L,
+            level = { if (recording != null) level else 0f },
+            smoothLevel = { smoothLevel },
+            merge = { merge.value },
+            accent = accent,
+            dir = dir,
+            onCancel = onCancelClick,
+        )
+
+        PrimaryCircle(
+            target = when {
+                hasMessage -> 0.dp // the message pill takes its place
+                recording != null -> ConfirmSize
+                processing -> ButtonSize
+                presentation == OverlayPresentation.HIDDEN -> 0.dp
+                presentation == OverlayPresentation.DOT -> DotSize
+                else -> ButtonSize
+            },
+            content = when {
+                hasMessage -> CircleContent.NONE
+                recording != null -> CircleContent.CONFIRM
+                processing -> CircleContent.PROGRESS
+                presentation == OverlayPresentation.FULL -> CircleContent.MIC
+                else -> CircleContent.NONE
+            },
+            accent = accent,
+            translucent = recording == null && !processing && presentation != OverlayPresentation.FULL,
+            level = { smoothLevel },
+            merge = { merge.value },
+            dir = dir,
+            onClick = when {
+                recording != null -> onConfirmClick
+                processing -> ({})
+                else -> onMicClick
+            },
+        )
+
+        // The pill keeps its final width from the first frame (no width animation, no clipping):
+        // it fades and scales about its docked-edge end, which stays fixed next to the anchor.
+        val pillOrigin = TransformOrigin(if (dockedRight) 1f else 0f, 0.5f)
+        AnimatedVisibility(
+            visible = hasMessage,
+            enter = fadeIn(FadeSpec) + scaleIn(spring(dampingRatio = 0.86f, stiffness = 480f), initialScale = 0.6f, transformOrigin = pillOrigin),
+            exit = fadeOut(FadeSpec) + scaleOut(spring(dampingRatio = 0.86f, stiffness = 480f), targetScale = 0.6f, transformOrigin = pillOrigin),
+            modifier = Modifier.anchorWrapped(dockedRight, endInset = ButtonSize / 2),
+        ) {
+            when (val message = lastMessage[0]) {
+                is OverlayState.Error -> MessagePill(
+                    icon = Icons.Rounded.ErrorOutline,
+                    message = message.message,
+                    container = MaterialTheme.colorScheme.errorContainer,
+                    content = MaterialTheme.colorScheme.onErrorContainer,
+                    onClick = onDismissMessage,
+                )
+                is OverlayState.Done -> MessagePill(
+                    icon = Icons.Rounded.CheckCircle,
+                    message = message.message,
+                    container = MaterialTheme.colorScheme.primaryContainer,
+                    content = MaterialTheme.colorScheme.onPrimaryContainer,
+                    onClick = onDismissMessage,
+                )
+                else -> Unit
+            }
+        }
+    }
+}
+
+/** Dot → mic → ✓ → spinner, always centered on the anchor; only its size, alpha and icon change. */
+@Composable
+private fun PrimaryCircle(
+    target: Dp,
+    content: CircleContent,
+    accent: Color,
+    translucent: Boolean,
+    level: () -> Float,
+    merge: () -> Float,
+    dir: () -> Float,
+    onClick: () -> Unit,
+) {
+    val animatedSize by animateDpAsState(target, SizeSpring, label = "circleSize")
+    val alpha by animateFloatAsState(if (translucent) 0.75f else 0.95f, FadeSpec, label = "circleAlpha")
+    val circleColor by animateColorAsState(accent.copy(alpha = alpha), tween(180), label = "circleColor")
+    if (animatedSize < 1.dp) return
+
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = circleColor,
+        contentColor = onColor(accent),
+        shadowElevation = if (translucent) 1.dp else 4.dp,
+        // Diameter is read at layout time only: each animation frame re-places, never re-composes,
+        // and every state (dot, mic, ✓, spinner) is centered on the same integer pixel.
+        // While dragging a recording, ✓ shrinks to a small dot at the line's docked-side end.
+        modifier = Modifier
+            .anchorPlaced(
+                dir,
+                width = { mergeLerp(animatedSize, DragDotSize, merge()) },
+                height = { mergeLerp(animatedSize, DragDotSize, merge()) },
+            )
+            .hitRegion()
+            .graphicsLayer {
+                val m = merge()
+                // ✓ breathes with the voice, about its center (not while it is a line).
+                val s = if (content == CircleContent.CONFIRM) 1f + 0.08f * level() * (1f - m.coerceIn(0f, 1f)) else 1f
+                scaleX = s
+                scaleY = s
+                transformOrigin = TransformOrigin.Center
+            },
+    ) {
+        // Sequential swap: the old icon is fully gone before the new one appears, so mic / ✓ /
+        // spinner never overlap each other.
+        AnimatedContent(
+            targetState = content,
+            transitionSpec = {
+                (fadeIn(tween(140, delayMillis = 100)) + scaleIn(tween(180, delayMillis = 100), initialScale = 0.6f)) togetherWith
+                    (fadeOut(tween(90)) + scaleOut(tween(90), targetScale = 0.6f))
+            },
+            contentAlignment = Alignment.Center,
+            label = "circleIcon",
+            modifier = Modifier.graphicsLayer { this.alpha = (1f - 2.5f * merge()).coerceIn(0f, 1f) },
+        ) { kind ->
+            // Icons keep their own size and scale with the diameter around the center, so they
+            // shrink concentrically instead of being squashed by the circle.
+            val iconModifier = { iconSize: Dp ->
+                Modifier
+                    .requiredSize(iconSize)
+                    .graphicsLayer {
+                        val s = (animatedSize / ButtonSize).coerceIn(0f, 1f)
+                        scaleX = s
+                        scaleY = s
+                        transformOrigin = TransformOrigin.Center
+                    }
+            }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                when (kind) {
+                    CircleContent.NONE -> Unit
+                    CircleContent.MIC -> Icon(Icons.Rounded.Mic, contentDescription = "Start dictation", modifier = iconModifier(26.dp))
+                    CircleContent.CONFIRM -> Icon(Icons.Rounded.Check, contentDescription = "Finish and insert", modifier = iconModifier(24.dp))
+                    CircleContent.PROGRESS -> CircularProgressIndicator(iconModifier(24.dp), color = onColor(accent), strokeWidth = 2.5.dp)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Everything that appears while recording, driven by one coordinator so the pieces are sequenced:
+ *
+ * Expand: Cancel ✕ travels out from under ✓ (on a bouncy spring) to the far end, and the strip
+ * flows out behind it across the particle field. At rest they are three separate pieces with clear
+ * gaps: ✓, the strip (the timer's background, same height, timer centered), ✕. The field and its
+ * backdrop open around the strip.
+ *
+ * Collapse (finish or cancel): the ✕ icon and the timer fade first, the field fades, then ✕ and
+ * the strip retract under ✓.
+ *
+ * Drag (merge = 1): the strip thins to a line through the field's middle, the timer hides, and ✓
+ * and ✕ shrink to small dots flanking the line's two ends; releasing reverses it on a spring.
+ *
+ * Everything is placed in "inward" coordinates from the anchor (away from the docked edge), so it
+ * mirrors for either dock side, continuously while [dir] animates.
+ */
+@Composable
+private fun BoxScope.RecordingStack(
+    expanded: Boolean,
+    startedAt: Long,
+    level: () -> Float,
+    smoothLevel: () -> Float,
+    merge: () -> Float,
+    accent: Color,
+    dir: () -> Float,
+    onCancel: () -> Unit,
+) {
+    val flow = remember { Animatable(0f) } // strip head: 0 = under ✓, 1 = at the ✕ position
+    val knob = remember { Animatable(0f) } // ✕ swelling out of the strip's head, and its icon
+    val timer = remember { Animatable(0f) }
+    val panel = remember { Animatable(0f) }
+    LaunchedEffect(expanded) {
+        if (expanded) {
+            launch { flow.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 260f)) }
+            launch { panel.animateTo(1f, tween(320, delayMillis = 80, easing = FastOutSlowInEasing)) }
+            launch { knob.animateTo(1f, tween(220, delayMillis = 200, easing = FastOutSlowInEasing)) }
+            launch { timer.animateTo(1f, tween(200, delayMillis = 300, easing = FastOutSlowInEasing)) }
+        } else {
+            launch { timer.animateTo(0f, tween(100)) }
+            launch { panel.animateTo(0f, tween(240, easing = FastOutSlowInEasing)) }
+            knob.animateTo(0f, tween(140)) // ✕ melts back into the strip before it retracts
+            flow.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 320f))
+        }
+    }
+    if (!expanded && flow.value <= 0.01f && panel.value <= 0.001f && timer.value <= 0.001f) return
+    val m = merge()
+    val mc = m.coerceIn(0f, 1f)
+
+    // Soft backdrop: a horizontal band along the field's center line, solid on that line and fading
+    // to fully transparent towards every edge (two gradients multiplied in an offscreen layer).
+    if (panel.value > 0.001f) {
+        Canvas(
+            Modifier
+                .anchorPlaced(dir, width = { BackdropWidth }, height = { BackdropHeight }, shift = { VizCenter })
+                .graphicsLayer {
+                    alpha = panel.value * sideFade(dir())
+                    compositingStrategy = CompositingStrategy.Offscreen
+                },
+        ) {
+            drawRect(
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    0.22f to BackdropTint.copy(alpha = 0.3f),
+                    0.5f to BackdropTint, // fully opaque center line
+                    0.78f to BackdropTint.copy(alpha = 0.3f),
+                    1f to Color.Transparent,
+                ),
+            )
+            drawRect(
+                Brush.horizontalGradient(
+                    0f to Color.Transparent,
+                    0.25f to Color.Black.copy(alpha = 0.85f),
+                    0.5f to Color.Black,
+                    0.75f to Color.Black.copy(alpha = 0.85f),
+                    1f to Color.Transparent,
+                ),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+
+        // Particle field radiating from the strip, centered on it and reaching under ✓ and ✕ (drawn
+        // later, so on top). It opens from the ✓ side, like the strip. Grabbing it drags the overlay.
+        Box(
+            Modifier
+                .anchorPlaced(dir, width = { VizFieldWidth }, height = { VizFieldHeight }, shift = { VizCenter })
+                .hitRegion()
+                .graphicsLayer {
+                    val p = panel.value
+                    alpha = p * (1f - 0.35f * merge().coerceIn(0f, 1f)) * sideFade(dir())
+                    val s = 0.8f + 0.2f * p
+                    scaleX = s
+                    scaleY = s
+                    transformOrigin = TransformOrigin(if (dir() > 0f) 1f else 0f, 0.5f)
+                },
+        ) {
+            DotMatrixVisualizer(
+                level = level,
+                accent = accent,
+                spineLength = VizWidth,
+                spineThickness = StripHeight,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+
+    // ✕ travels out from under ✓ with the flow (its head on a bouncy spring) to its own spot; the
+    // strip grows behind it, always stopping ButtonGap short of both buttons, so at rest ✓, the
+    // strip and ✕ are three separate pieces. Only a drag turns them into a line with two dots.
+    val f = flow.value
+    if (f > 0.01f) {
+        // The strip (and, in a drag, the line). Drawn in inward coordinates and mirrored with
+        // scaleX so it always runs away from the docked edge.
+        Canvas(
+            Modifier
+                .anchorPlaced(dir, width = { CancelCenter }, height = { StripHeight }, endInset = 0.dp)
+                .graphicsLayer {
+                    scaleX = -dir()
+                    alpha = StripAlpha
+                },
+        ) {
+            val cy = size.height / 2f
+            val cancelX = CancelCenter.toPx() * f
+            val restHalf = StripHeight.toPx() / 2f * (0.55f + 0.45f * f.coerceIn(0f, 1f))
+            val lineHalf = LineThickness.toPx() / 2f * (1f + 0.6f * smoothLevel())
+            val half = restHalf + (lineHalf - restHalf) * mc
+            // Rest: from just past ✓ to just before ✕. Drag: from beside the ✓ dot to beside the ✕ dot.
+            val dragInset = DragDotSize.toPx() / 2f + 4.dp.toPx()
+            val start = StripStart.toPx() + (dragInset - StripStart.toPx()) * mc
+            val restEnd = cancelX - CancelSize.toPx() / 2f - ButtonGap.toPx()
+            val end = restEnd + ((cancelX - dragInset) - restEnd) * mc
+            if (end > start + 1f) {
+                drawRoundRect(
+                    color = androidx.compose.ui.graphics.lerp(StripFill, accent, mc),
+                    topLeft = Offset(start, cy - half),
+                    size = Size(end - start, half * 2f),
+                    cornerRadius = CornerRadius(half),
+                )
+            }
+        }
+
+        // Cancel ✕: its own round button at the far end (a small accent dot in a drag).
+        val emerge = smoothstep(0.1f, 0.55f, f) // grows as it leaves ✓
+        Box(
+            Modifier
+                .anchorPlaced(
+                    dir,
+                    width = { mergeLerp(CancelSize, DragDotSize, merge().coerceIn(0f, 1f)) * emerge },
+                    height = { mergeLerp(CancelSize, DragDotSize, merge().coerceIn(0f, 1f)) * emerge },
+                    shift = { CancelCenter * f },
+                )
+                .hitRegion()
+                .drawBehind {
+                    val color = androidx.compose.ui.graphics.lerp(StripFill, accent, merge().coerceIn(0f, 1f))
+                    drawCircle(color, alpha = StripAlpha)
+                }
+                .clip(CircleShape)
+                .clickable(enabled = expanded, role = Role.Button, onClickLabel = "Cancel recording", onClick = onCancel),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Rounded.Close,
+                contentDescription = "Cancel recording",
+                tint = Color.White,
+                modifier = Modifier
+                    .requiredSize(18.dp)
+                    .graphicsLayer {
+                        alpha = knob.value * (1f - 2.5f * merge()).coerceIn(0f, 1f)
+                        val s = 0.6f + 0.4f * knob.value
+                        scaleX = s
+                        scaleY = s
+                    },
+            )
+        }
+    }
+
+    // Timer in the middle of the strip (the strip is its background, at exactly its height).
+    if (timer.value > 0.001f) {
+        Box(
+            Modifier
+                .anchorPlaced(dir, width = { TimerWidth }, height = { StripHeight }, shift = { VizCenter })
+                .graphicsLayer {
+                    val hide = (1f - 3f * merge()).coerceIn(0f, 1f) // gone early in a drag
+                    alpha = timer.value * hide * sideFade(dir())
+                    val s = (0.85f + 0.15f * timer.value) * (0.7f + 0.3f * hide)
+                    scaleX = s
+                    scaleY = s
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            ElapsedTimer(active = expanded, startedAt = startedAt)
+        }
+    }
+}
+
+@Composable
+private fun ElapsedTimer(active: Boolean, startedAt: Long) {
+    var elapsedMs by remember(startedAt) { mutableLongStateOf(0L) }
+    LaunchedEffect(startedAt, active) {
+        while (active) {
+            elapsedMs = SystemClock.elapsedRealtime() - startedAt
+            kotlinx.coroutines.delay(250)
+        }
+    }
+    Text(
+        text = formatElapsed(elapsedMs),
+        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum", fontSize = 12.sp, lineHeight = 14.sp),
+        color = Color.White,
+        maxLines = 1,
+    )
+}
+
+@Composable
+private fun MessagePill(
+    icon: ImageVector,
+    message: String,
+    container: Color,
+    content: Color,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(28.dp),
+        color = container,
+        contentColor = content,
+        shadowElevation = 4.dp,
+        modifier = Modifier.padding(vertical = 6.dp).hitRegion(),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 160.dp), // keeps the pill inside the 232dp window
+            )
+        }
+    }
+}
+
+/**
+ * Places a [width]×[height] box centered [up] above the window's vertical middle, with its
+ * edge-side end [endInset] beyond the anchor ([ANCHOR_INSET_DP] from the docked edge; negative =
+ * stops short of it). The default inset of width / 2 centers a circle on the anchor. Sizes are
+ * rounded to even pixels and the anchor is an integer pixel, so centers never drift by even 1px
+ * while sizes animate. (The window's heights are even pixels too, see [OverlayWindow].)
+ */
+private fun Modifier.anchorPlaced(
+    dir: () -> Float,
+    width: () -> Dp,
+    height: () -> Dp,
+    endInset: Dp? = null,
+    up: () -> Dp = { 0.dp },
+    shift: () -> Dp = { 0.dp },
+): Modifier = layout { measurable, constraints ->
+    val h = evenPx(height().toPx())
+    val w = evenPx(width().toPx())
+    val placeable = measurable.measure(Constraints.fixed(w, h))
+    val boxW = constraints.maxWidth
+    val boxH = constraints.maxHeight
+    layout(boxW, boxH) {
+        // The window is symmetric about the circle, so the anchor is its exact center.
+        val anchor = boxW / 2
+        val inset = endInset?.roundToPx() ?: (w / 2)
+        // Box center in "inward" coordinates (away from the docked edge); [shift] moves it inward.
+        val inward = shift().roundToPx() - inset + w / 2
+        // dir = +1 docked right (inward is -x), -1 docked left; in between while mirroring, so a
+        // side change slides the content across the anchor instead of jumping.
+        val left = anchor - (dir() * inward).roundToInt() - w / 2
+        placeable.place(left, boxH / 2 - up().roundToPx() - h / 2)
+    }
+}
+
+/**
+ * Places wrap-content [this] centered vertically on the anchor, with its edge-side end [endInset]
+ * beyond the anchor towards the docked edge (the message pill starts where the mic button's
+ * outer edge is).
+ */
+private fun Modifier.anchorWrapped(dockedRight: Boolean, endInset: Dp): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+    layout(constraints.maxWidth, constraints.maxHeight) {
+        val anchor = constraints.maxWidth / 2
+        val inset = endInset.roundToPx()
+        val left = if (dockedRight) anchor + inset - placeable.width else anchor - inset
+        placeable.place(left, (constraints.maxHeight - placeable.height) / 2)
+    }
+}
+
+private fun evenPx(px: Float): Int = ((px.coerceAtLeast(0f) / 2f).roundToInt() * 2)
+
+/** Linear interpolation that also extrapolates, so a bouncy spring's overshoot carries through. */
+private fun mergeLerp(from: Dp, to: Dp, t: Float): Dp = from + (to - from) * t
+
+/** Fades side content out while it mirrors across the anchor (dir passing through 0). */
+private fun sideFade(dir: Float): Float = smoothstep(0.15f, 0.85f, kotlin.math.abs(dir))
+
+private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
+    val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
+
+private fun onColor(background: Color) = if (background.luminance() > 0.55f) Color(0xFF101014) else Color.White
+
+private fun formatElapsed(ms: Long): String {
+    val totalSeconds = ms / 1000
+    return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
+}

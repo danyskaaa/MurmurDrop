@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MurmurDrop: talk, and clean text drops into any app</title>
+  <meta name="description" content="MurmurDrop is a floating dictation mic for Android. Talk in any app and clean, punctuated text lands in the field you're typing in. Groq Whisper speech-to-text with Groq or Gemini cleanup, on free tiers.">
+  <meta property="og:title" content="MurmurDrop">
+  <meta property="og:description" content="A floating dictation mic for Android. Talk, and clean text drops into any app.">
+  <meta property="og:image" content="assets/hero-mockup.svg">
+  <meta name="theme-color" content="#F2F0FA">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,400..800&family=Figtree:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="top">
+    <a class="brand" href="./" aria-label="MurmurDrop home">
+      <img src="assets/icon.svg" alt="" width="28" height="28">
+      <span>MurmurDrop</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="#pipeline">How it works</a>
+      <a href="#settings">Settings</a>
+      <a href="#setup">Setup</a>
+      <a class="nav-gh" href="https://github.com/danyskaaa/MurmurDrop">GitHub</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <!-- Hero: the working overlay is the opening statement. -->
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <h1 id="hero-title">Murmur it.<br>It drops in.</h1>
+        <p class="lede">
+          MurmurDrop is a floating mic for Android. Tap it in any app, talk, and clean,
+          punctuated text lands in the field you're typing in. Groq Whisper does the listening;
+          Groq or Gemini tidies the wording. Both run on free tiers.
+        </p>
+        <div class="cta">
+          <a class="btn btn-primary" href="https://github.com/danyskaaa/MurmurDrop">Get the source</a>
+          <a class="btn btn-tonal" href="#setup">Set it up</a>
+        </div>
+
+        <div class="readout" aria-live="polite">
+          <p class="hint" id="hint">Tap the message box on the phone, then the mic.</p>
+          <dl>
+            <div>
+              <dt>What Whisper hears</dt>
+              <dd id="raw" class="raw"><span class="muted">Nothing yet</span></dd>
+            </div>
+            <div>
+              <dt>What lands in the field</dt>
+              <dd id="clean" class="clean"><span class="muted">Nothing yet</span></dd>
+            </div>
+          </dl>
+          <div class="demo-controls">
+            <button class="chip" id="loud" type="button" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4h4l5 4V6L7 10H3zm13.5 2a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>
+              Say the next word loud
+            </button>
+            <button class="chip" id="reset" type="button">Reset demo</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="stage">
+        <div class="phone" id="phone">
+          <div class="screen" id="screen">
+            <div class="statusbar" aria-hidden="true">
+              <span>9:41</span>
+              <span class="sb-icons"><i></i><i></i><i></i></span>
+            </div>
+            <div class="chat-head">
+              <span class="avatar" aria-hidden="true">M</span>
+              <div>
+                <strong>Mira</strong>
+                <small>online</small>
+              </div>
+            </div>
+            <div class="chat" id="chat">
+              <p class="bubble in">Morning! Still on for standup at 9?</p>
+              <p class="bubble in">I can't make it before 10 though</p>
+              <p class="bubble out">Let me check with the team</p>
+            </div>
+            <div class="composer">
+              <button class="field" id="field" type="button" aria-label="Message box">
+                <span id="field-text" class="placeholder">Message</span><span class="caret" aria-hidden="true"></span>
+              </button>
+              <button class="send" id="send" type="button" aria-label="Send message" disabled>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>
+              </button>
+            </div>
+
+            <canvas id="overlay" aria-hidden="true"></canvas>
+            <!-- Real, focusable targets that follow the drawn overlay. -->
+            <button class="handle" id="h-main" type="button" aria-label="Start dictation"></button>
+            <button class="handle" id="h-cancel" type="button" aria-label="Cancel recording" tabindex="-1"></button>
+            <div class="handle" id="h-viz" aria-hidden="true"></div>
+          </div>
+        </div>
+        <p class="stage-note">Drag the bubble anywhere. While recording, it folds into a line and springs to the nearest edge when you let go.</p>
+      </div>
+    </section>
+
+    <section class="pipeline" id="pipeline" aria-labelledby="pipeline-title">
+      <h2 id="pipeline-title">What happens to your voice</h2>
+      <ol class="flow">
+        <li>
+          <h3>Record</h3>
+          <p>The overlay records while you talk and shows your voice as dots. Say a word noticeably louder and it comes back in CAPS.</p>
+        </li>
+        <li>
+          <h3>Transcribe</h3>
+          <p>The audio goes to Groq Whisper, <code>whisper-large-v3-turbo</code> by default, or <code>whisper-large-v3</code> for accents and mixed languages.</p>
+        </li>
+        <li>
+          <h3>Clean up</h3>
+          <p>An LLM drops the ums, fixes punctuation and spells your custom vocabulary right: Groq <code>gpt-oss-120b</code> or Gemini <code>flash-latest</code>.</p>
+        </li>
+        <li>
+          <h3>Drop in</h3>
+          <p>An accessibility service inserts the text into the field you were typing in. If a field refuses, the text is on your clipboard instead.</p>
+        </li>
+      </ol>
+      <figure class="states">
+        <img src="assets/overlay-states.svg" alt="Four overlay states: a small docked dot, the mic button, recording with a strip from the confirm button to the cancel button and a dot visualizer, and the drag state with a thin line between two small dots." loading="lazy" width="1200" height="520">
+      </figure>
+    </section>
+
+    <section class="settings" id="settings" aria-labelledby="settings-title">
+      <div class="settings-copy">
+        <h2 id="settings-title">One calm settings screen</h2>
+        <p>Everything lives on a single page of grouped rows, each with one line of status underneath: what's allowed, which keys are set, which models you use. Rows that have options open in place.</p>
+        <ul class="ticks">
+          <li>A single switch for the floating mic, with what's still missing spelled out.</li>
+          <li>Microphone, display-over-apps and accessibility, each one tap away.</li>
+          <li>Groq and Gemini keys with a Test button, stored encrypted with the Android Keystore.</li>
+          <li>Whisper model, cleanup model and style, custom vocabulary, CAPS sensitivity.</li>
+          <li>An accent color for the mic and the visualizer.</li>
+        </ul>
+      </div>
+      <figure class="settings-shot">
+        <img src="assets/settings-ui.svg" alt="The MurmurDrop settings screen: a Floating mic switch, permission rows, API key rows and speech settings, grouped on a soft lavender background." loading="lazy" width="440" height="900">
+      </figure>
+    </section>
+
+    <section class="setup" id="setup" aria-labelledby="setup-title">
+      <h2 id="setup-title">Set it up in five minutes</h2>
+      <ol class="steps">
+        <li>
+          <h3>Build and install</h3>
+          <p>Clone the repository and build with Android Studio or the Gradle wrapper. Android 8.0 or newer.</p>
+          <pre><code>git clone https://github.com/danyskaaa/MurmurDrop.git
+cd MurmurDrop
+./gradlew assembleDebug
+adb install app/build/outputs/apk/debug/app-debug.apk</code></pre>
+        </li>
+        <li>
+          <h3>Get a free Groq key</h3>
+          <p>Create one at <a href="https://console.groq.com/keys">console.groq.com/keys</a>. It covers both speech-to-text and cleanup.</p>
+        </li>
+        <li>
+          <h3>Optionally add a Gemini key</h3>
+          <p>If you'd rather clean up with Gemini, create a key at <a href="https://aistudio.google.com/apikey">aistudio.google.com/apikey</a>.</p>
+        </li>
+        <li>
+          <h3>Paste the keys and test them</h3>
+          <p>Open MurmurDrop, expand each key row, paste, and press Test. The row reads Connected when it works.</p>
+        </li>
+        <li>
+          <h3>Allow three things and switch it on</h3>
+          <p>Microphone, Display over other apps, and the MurmurDrop accessibility service. Then turn on Floating mic and tap into any text field.</p>
+        </li>
+      </ol>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>MurmurDrop is open source. Your keys stay encrypted on your phone and are sent only to Groq or Google.</p>
+    <a href="https://github.com/danyskaaa/MurmurDrop">github.com/danyskaaa/MurmurDrop</a>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
