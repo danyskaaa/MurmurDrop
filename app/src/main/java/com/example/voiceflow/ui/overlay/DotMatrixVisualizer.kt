@@ -153,16 +153,21 @@ private class Motion {
     var idlePhase = 0f
         private set
     val history = FloatArray(HISTORY)
-    /** [env] eased further (slower release), so the backdrop swells with speech without flickering. */
+    /**
+     * [env] through two one-pole stages (smooth attack, gentle release). The second stage makes it
+     * ease in as well as out, so the backdrop starts moving gradually instead of jumping.
+     */
     var glow = 0f
         private set
+    private var glowLead = 0f
     private var slow = 0f
     private var sinceSample = 0f
 
     fun step(dt: Float, target: Float) {
         val tau = if (target > env) ATTACK_S else RELEASE_S
         env += (target - env) * (1f - exp(-dt / tau))
-        glow += (env - glow) * (1f - exp(-dt / (if (env > glow) GLOW_ATTACK_S else GLOW_RELEASE_S)))
+        glowLead += (env - glowLead) * (1f - exp(-dt / (if (env > glowLead) GLOW_ATTACK_S else GLOW_RELEASE_S)))
+        glow += (glowLead - glow) * (1f - exp(-dt / (if (glowLead > glow) GLOW_ATTACK_S else GLOW_RELEASE_S)))
         slow += (env - slow) * (1f - exp(-dt / SLOW_S))
         // Bounce on transients: rises with the onset, then decays fast.
         onset = max((env - slow).coerceAtLeast(0f), onset * exp(-dt / ONSET_DECAY_S))
@@ -187,8 +192,8 @@ private const val SAMPLE_INTERVAL_S = 0.03f
 private const val ATTACK_S = 0.015f
 private const val RELEASE_S = 0.09f
 private const val SLOW_S = 0.3f
-private const val GLOW_ATTACK_S = 0.07f
-private const val GLOW_RELEASE_S = 0.32f
+private const val GLOW_ATTACK_S = 0.09f
+private const val GLOW_RELEASE_S = 0.35f
 private const val ONSET_DECAY_S = 0.08f
 
 /** Core → body → rim colors derived from the accent. */

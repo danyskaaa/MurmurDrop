@@ -127,7 +127,11 @@ private val BackdropWidth = VizFieldWidth - 16.dp
 private val BackdropHeight = 60.dp
 private val BackdropTint = Color(0xFF0B0B12)
 /** What is left of the backdrop in silence. */
-private const val BackdropQuietAlpha = 0.03f
+private const val BackdropQuietAlpha = 0.38f
+
+// Resting size in silence: just larger than the 96x20 dp strip, which would otherwise hide the band.
+private const val BackdropRestScaleX = 0.86f
+private const val BackdropRestScaleY = 0.72f
 
 // One motion language for every state change: the same low-bounce spring for all sizes and the
 // same fade for all opacity changes, so nothing moves at a different pace or overshoots alone.
@@ -397,18 +401,17 @@ private fun BoxScope.RecordingStack(
 
     // Soft backdrop: a horizontal band along the field's center line, fading to fully transparent
     // towards every edge (two gradients multiplied in an offscreen layer). It follows the voice
-    // energy behind the dots: nearly invisible and narrow in silence, darker and wider when loud.
+    // energy behind the dots: a faint compact band in silence, growing darker and wider when loud.
     // Read in the layer block only, so it never recomposes. Drawn first, under ✓ and ✕.
     if (panel.value > 0.001f) {
         Canvas(
             Modifier
                 .anchorPlaced(dir, width = { BackdropWidth }, height = { BackdropHeight }, shift = { VizCenter })
                 .graphicsLayer {
-                    val e = energy.floatValue.coerceIn(0f, 1f)
-                    val strength = smoothstep(0.02f, 0.6f, e)
+                    val strength = smoothstep(0f, 0.75f, energy.floatValue)
                     alpha = panel.value * sideFade(dir()) * (BackdropQuietAlpha + (1f - BackdropQuietAlpha) * strength)
-                    scaleX = 0.55f + 0.5f * strength
-                    scaleY = 0.45f + 0.35f * strength + 0.3f * e
+                    scaleX = BackdropRestScaleX + (1.05f - BackdropRestScaleX) * strength
+                    scaleY = BackdropRestScaleY + (1.1f - BackdropRestScaleY) * strength
                     compositingStrategy = CompositingStrategy.Offscreen
                 },
         ) {
