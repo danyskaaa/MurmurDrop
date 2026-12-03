@@ -277,7 +277,9 @@ class TextInjectionAccessibilityService : AccessibilityService() {
         ),
     )
 
-    private fun AccessibilityNodeInfo.isOwn(): Boolean = packageName?.toString() == ownPackage
+    /** Our own screens are never dictation targets, except while the guide's practice field is shown. */
+    private fun AccessibilityNodeInfo.isOwn(): Boolean =
+        !practiceFieldVisible && packageName?.toString() == ownPackage
 
     private val ownPackage: String get() = applicationContext.packageName
 
@@ -368,6 +370,11 @@ class TextInjectionAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val TAG = "TextInjection"
+
+        /** Set by the setup guide while its practice field is on screen. */
+        @Volatile
+        var practiceFieldVisible = false
+
         private const val FAST_UPDATE_MS = 80L
         private const val CONTENT_UPDATE_MS = 350L
         private const val FOCUS_SETTLE_MS = 120L

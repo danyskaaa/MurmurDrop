@@ -53,6 +53,11 @@ class AppPreferences(context: Context) {
         if (x != null && y != null) OverlayPosition(x, y) else null
     }.distinctUntilChanged()
 
+    /** null = never decided (fresh install, or an update from a version without onboarding). */
+    val hasCompletedOnboarding: Flow<Boolean?> = data.map { it[Keys.ONBOARDING_DONE] }.distinctUntilChanged()
+
+    suspend fun setHasCompletedOnboarding(done: Boolean) = dataStore.edit { it[Keys.ONBOARDING_DONE] = done }
+
     suspend fun setLlmProvider(provider: LlmProvider) = dataStore.edit { it[Keys.LLM_PROVIDER] = provider.name }
 
     suspend fun setLlmModel(provider: LlmProvider, model: String) = dataStore.edit {
@@ -92,6 +97,7 @@ class AppPreferences(context: Context) {
         val ACCENT_COLOR = intPreferencesKey("accent_color")
         val LOUD_CAPS = booleanPreferencesKey("loud_caps")
         val LOUD_SENSITIVITY = floatPreferencesKey("loud_sensitivity")
+        val ONBOARDING_DONE = booleanPreferencesKey("has_completed_onboarding")
         val OVERLAY_X = intPreferencesKey("overlay_x")
         val OVERLAY_CENTER_Y = intPreferencesKey("overlay_center_y")
     }

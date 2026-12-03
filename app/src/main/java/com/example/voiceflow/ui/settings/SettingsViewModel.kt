@@ -42,6 +42,8 @@ sealed interface TestState {
 
 data class SettingsUiState(
     val loading: Boolean = true,
+    /** First launch: show the guide instead of settings. */
+    val needsOnboarding: Boolean = false,
     val permissions: PermissionState = PermissionState(),
     val settings: AppSettings = AppSettings(),
     // Text-field drafts: owned by the UI and saved with a debounce, so typing never
@@ -98,9 +100,14 @@ class SettingsViewModel(
         viewModelScope.launch {
             val keys = secureStorage.load()
             val initial = preferences.settings.first()
+            // Updating an already set-up install must not bring up the first-launch guide. The decision
+            // is stored at once, so entering a key and leaving halfway doesn't count as finished.
+            val onboarded = preferences.hasCompletedOnboarding.first()
+                ?: keys.groq.isNotBlank().also { preferences.setHasCompletedOnboarding(it) }
             _uiState.update {
                 it.copy(
                     loading = false,
+                    needsOnboarding = !onboarded,
                     settings = initial,
                     groqKey = keys.groq,
                     geminiKey = keys.gemini,
@@ -131,6 +138,11 @@ class SettingsViewModel(
 
     fun refreshPermissions() {
         _uiState.update { it.copy(permissions = Permissions.current(app)) }
+    }
+
+    fun completeOnboarding() {
+        _uiState.update { it.copy(needsOnboarding = false) }
+        save { preferences.setHasCompletedOnboarding(true) }
     }
 
     // --- API keys ---

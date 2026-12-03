@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.Mic
@@ -89,7 +90,10 @@ import com.example.voiceflow.service.OverlayForegroundService
 import com.example.voiceflow.util.findActivity
 
 @Composable
-fun SettingsScreen(viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory)) {
+fun SettingsScreen(
+    onOpenGuide: () -> Unit,
+    viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory),
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val usage by viewModel.usage.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -200,6 +204,17 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel(factory = SettingsVi
                 }
 
                 OverlayGroup(state.settings.accentColor, viewModel::onAccentSelected)
+
+                SettingsGroup(title = "Help") {
+                    item {
+                        SettingsRow(
+                            icon = Icons.Outlined.School,
+                            title = "How it works / Setup guide",
+                            subtitle = "Replay the demo, setup and practice field",
+                            onClick = onOpenGuide,
+                        )
+                    }
+                }
 
                 Text(
                     text = "MurmurDrop ${com.example.voiceflow.BUILD_LABEL}",
