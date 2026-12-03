@@ -35,7 +35,7 @@ import com.example.voiceflow.domain.model.OverlayPosition
  */
 enum class OverlayWindowSize(val widthDp: Int, val heightDp: Int) {
     COMPACT(76, 76), // dot (18dp) or mic button (56dp); 38dp each side = exactly the dock inset
-    EXPANDED(384, 140), // 192dp each side: ✕ ends 168dp inward (+24dp for its bounce), messages (≤188dp)
+    EXPANDED(432, 140), // 216dp each side: ✕ ends 192dp inward (+24dp for its bounce), messages (≤188dp)
 }
 
 /** Distance from the docked screen edge to the circle's center (shared with [OverlayBubble]). */

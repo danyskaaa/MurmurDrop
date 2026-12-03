@@ -91,13 +91,12 @@ enum class OverlayPresentation { HIDDEN, DOT, FULL }
 // docked edge and on the vertical center. Nothing moves that point, so nothing jumps.
 private val AnchorInset = ANCHOR_INSET_DP.dp
 private val DotSize = 18.dp
+/** One size for the mic, ✓, ✕ and the processing star. */
 private val ButtonSize = 56.dp
-private val ConfirmSize = 48.dp
 
 // Recording layout (inward = away from the docked edge), three separate pieces with clear gaps:
 // [✓ on the anchor] gap [strip with the timer, over the particle field] gap [Cancel ✕].
-// Compact: ✕'s outer edge is 168dp from the anchor.
-private val CancelSize = 36.dp
+// ✕'s outer edge is 192dp from the anchor.
 /** Air between each button and the strip; nothing ever runs under ✓ or ✕ at rest. */
 private val ButtonGap = 6.dp
 /** Strip thickness = the timer's container height: the strip *is* the timer's background. */
@@ -107,13 +106,13 @@ private val TimerWidth = 52.dp
 private val VizWidth = 96.dp
 private val VizFieldHeight = 104.dp
 /** The dot field reaches under ✓ and ✕ (they are drawn on top), so dots radiate past the strip's ends. */
-private val VizFieldWidth = VizWidth + (ButtonGap + CancelSize / 2) * 2
-/** Where the strip starts: just past ✓'s edge (30dp). */
-private val StripStart = ConfirmSize / 2 + ButtonGap
-/** Center of the strip, the field and the timer (78dp). */
+private val VizFieldWidth = VizWidth + (ButtonGap + ButtonSize / 2) * 2
+/** Where the strip starts: just past ✓'s edge (34dp). */
+private val StripStart = ButtonSize / 2 + ButtonGap
+/** Center of the strip, the field and the timer (82dp). */
 private val VizCenter = StripStart + VizWidth / 2
-/** Center of ✕ (150dp). */
-private val CancelCenter = StripStart + VizWidth + ButtonGap + CancelSize / 2
+/** Center of ✕ (164dp). */
+private val CancelCenter = StripStart + VizWidth + ButtonGap + ButtonSize / 2
 private val StripFill = Color(0xFF1C1C22)
 private const val StripAlpha = 0.9f
 
@@ -141,7 +140,7 @@ private enum class CircleContent { NONE, MIC, CONFIRM, PROGRESS }
 
 /**
  * The whole overlay, laid out inside a fixed-size window (see [OverlayWindow]):
- * - a primary circle that morphs dot (18dp) → mic button (56dp) → confirm ✓ (48dp) in place;
+ * - a primary circle that morphs dot (18dp) → mic button (56dp) → confirm ✓ (56dp) → spinning star in place;
  * - while recording: ✓ (exactly where the dot/mic was), then the timer strip over the particle
  *   field, then the Cancel ✕ button, separated by small gaps;
  * - a message pill that unfolds from the same spot.
@@ -215,7 +214,7 @@ fun OverlayBubble(
         PrimaryCircle(
             target = when {
                 hasMessage -> 0.dp // the message pill takes its place
-                recording != null -> ConfirmSize
+                recording != null -> ButtonSize
                 processing -> ButtonSize
                 presentation == OverlayPresentation.HIDDEN -> 0.dp
                 presentation == OverlayPresentation.DOT -> DotSize
@@ -287,12 +286,7 @@ private fun PrimaryCircle(
     val circleColor by animateColorAsState(accent.copy(alpha = alpha), tween(180), label = "circleColor")
     if (animatedSize < 1.dp) return
 
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = circleColor,
-        contentColor = onColor(accent),
-        shadowElevation = if (translucent) 1.dp else 4.dp,
+    Box(
         // Diameter is read at layout time only: each animation frame re-places, never re-composes,
         // and every state (dot, mic, ✓, spinner) is centered on the same integer pixel.
         // While dragging a recording, ✓ shrinks to a small dot at the line's docked-side end.
@@ -311,9 +305,16 @@ private fun PrimaryCircle(
                 scaleY = s
                 transformOrigin = TransformOrigin.Center
             },
+        propagateMinConstraints = true,
     ) {
-        // Sequential swap: the old icon is fully gone before the new one appears, so mic / ✓ /
-        // spinner never overlap each other.
+        // The button itself becomes the star; only this body rotates, the icons above stay upright.
+        MorphingButtonBody(
+            star = content == CircleContent.PROGRESS,
+            color = circleColor,
+            elevation = if (translucent) 1.dp else 4.dp,
+        )
+        // Sequential swap: the old icon is fully gone before the new one appears, so mic and
+        // ✓ never overlap each other.
         AnimatedContent(
             targetState = content,
             transitionSpec = {
@@ -322,7 +323,10 @@ private fun PrimaryCircle(
             },
             contentAlignment = Alignment.Center,
             label = "circleIcon",
-            modifier = Modifier.graphicsLayer { this.alpha = (1f - 2.5f * merge()).coerceIn(0f, 1f) },
+            modifier = Modifier
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onClick)
+                .graphicsLayer { this.alpha = (1f - 2.5f * merge()).coerceIn(0f, 1f) },
         ) { kind ->
             // Icons keep their own size and scale with the diameter around the center, so they
             // shrink concentrically instead of being squashed by the circle.
@@ -338,10 +342,9 @@ private fun PrimaryCircle(
             }
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 when (kind) {
-                    CircleContent.NONE -> Unit
-                    CircleContent.MIC -> Icon(Icons.Rounded.Mic, contentDescription = "Start dictation", modifier = iconModifier(26.dp))
-                    CircleContent.CONFIRM -> Icon(Icons.Rounded.Check, contentDescription = "Finish and insert", modifier = iconModifier(24.dp))
-                    CircleContent.PROGRESS -> StarLoadingIndicator(color = onColor(accent), modifier = iconModifier(38.dp))
+                    CircleContent.NONE, CircleContent.PROGRESS -> Unit // the star is the button's own shape
+                    CircleContent.MIC -> Icon(Icons.Rounded.Mic, contentDescription = "Start dictation", tint = onColor(accent), modifier = iconModifier(26.dp))
+                    CircleContent.CONFIRM -> Icon(Icons.Rounded.Check, contentDescription = "Finish and insert", tint = onColor(accent), modifier = iconModifier(26.dp))
                 }
             }
         }
@@ -484,7 +487,7 @@ private fun BoxScope.RecordingStack(
             // Rest: from just past ✓ to just before ✕. Drag: from beside the ✓ dot to beside the ✕ dot.
             val dragInset = DragDotSize.toPx() / 2f + 4.dp.toPx()
             val start = StripStart.toPx() + (dragInset - StripStart.toPx()) * mc
-            val restEnd = cancelX - CancelSize.toPx() / 2f - ButtonGap.toPx()
+            val restEnd = cancelX - ButtonSize.toPx() / 2f - ButtonGap.toPx()
             val end = restEnd + ((cancelX - dragInset) - restEnd) * mc
             if (end > start + 1f) {
                 drawRoundRect(
@@ -503,8 +506,8 @@ private fun BoxScope.RecordingStack(
             Modifier
                 .anchorPlaced(
                     dir,
-                    width = { mergeLerp(CancelSize, DragDotSize, merge().coerceIn(0f, 1f)) * emerge },
-                    height = { mergeLerp(CancelSize, DragDotSize, merge().coerceIn(0f, 1f)) * emerge },
+                    width = { mergeLerp(ButtonSize, DragDotSize, merge().coerceIn(0f, 1f)) * emerge },
+                    height = { mergeLerp(ButtonSize, DragDotSize, merge().coerceIn(0f, 1f)) * emerge },
                     shift = { CancelCenter * f },
                 )
                 .hitRegion()
@@ -522,7 +525,7 @@ private fun BoxScope.RecordingStack(
                 contentDescription = "Cancel recording",
                 tint = Color.White,
                 modifier = Modifier
-                    .requiredSize(18.dp)
+                    .requiredSize(26.dp)
                     .graphicsLayer {
                         alpha = knob.value * (1f - 2.5f * merge()).coerceIn(0f, 1f)
                         val s = 0.6f + 0.4f * knob.value

@@ -53,7 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.voiceflow.ui.overlay.CloverShape
 import com.example.voiceflow.ui.overlay.DotMatrixVisualizer
-import com.example.voiceflow.ui.overlay.StarLoadingIndicator
+import com.example.voiceflow.ui.overlay.MorphingButtonBody
 import com.example.voiceflow.ui.settings.cardColor
 import kotlin.math.abs
 import kotlin.math.sin
@@ -195,13 +195,13 @@ private fun BoxScope.DemoOverlay(stage: DemoStage, time: () -> Float, seconds: I
                     accent = colors.primary,
                     spineLength = 96.dp,
                     spineThickness = 20.dp,
-                    modifier = Modifier.align(Alignment.CenterEnd).offset(x = (-38).dp).size(144.dp, 104.dp),
+                    modifier = Modifier.align(Alignment.CenterEnd).offset(x = (-32).dp).size(164.dp, 104.dp),
                 )
             }
             Box(
                 Modifier
                     .align(Alignment.CenterEnd)
-                    .offset(x = (-62).dp)
+                    .offset(x = (-66).dp)
                     .size(96.dp, 20.dp)
                     .background(StripColor, CircleShape),
                 contentAlignment = Alignment.Center,
@@ -211,31 +211,32 @@ private fun BoxScope.DemoOverlay(stage: DemoStage, time: () -> Float, seconds: I
             Box(
                 Modifier
                     .align(Alignment.CenterEnd)
-                    .offset(x = (-164).dp)
-                    .size(36.dp)
+                    .offset(x = (-168).dp)
+                    .size(56.dp)
                     .background(StripColor, CloverShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
             }
         }
         // Mic, ✓ and star share one spot (center 32dp from the edge).
-        Surface(
-            shape = CircleShape,
-            color = colors.primary,
-            contentColor = colors.onPrimary,
-            shadowElevation = 3.dp,
-            modifier = Modifier
+        Box(
+            Modifier
                 .align(Alignment.CenterEnd)
                 .offset(x = (-4).dp)
                 .size(56.dp)
                 .graphicsLayer {
-                    val rest = 1f - 0.14f * open() // ✓ is 48dp, like the real one
                     val press = 1f - 0.12f * (pulse(time(), MIC_TAP) + pulse(time(), CONFIRM_TAP))
-                    scaleX = rest * press
-                    scaleY = rest * press
+                    scaleX = press
+                    scaleY = press
                 },
         ) {
+            MorphingButtonBody(
+                star = stage == DemoStage.PROCESSING,
+                color = colors.primary,
+                elevation = 3.dp,
+                modifier = Modifier.fillMaxSize(),
+            )
             AnimatedContent(
                 targetState = when {
                     recording -> 1
@@ -248,9 +249,9 @@ private fun BoxScope.DemoOverlay(stage: DemoStage, time: () -> Float, seconds: I
             ) { icon ->
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     when (icon) {
-                        0 -> Icon(Icons.Rounded.Mic, contentDescription = null, modifier = Modifier.size(26.dp))
-                        1 -> Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(26.dp))
-                        else -> StarLoadingIndicator(colors.onPrimary, Modifier.size(38.dp))
+                        0 -> Icon(Icons.Rounded.Mic, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(26.dp))
+                        1 -> Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(26.dp))
+                        else -> Unit // the button itself is the star
                     }
                 }
             }
