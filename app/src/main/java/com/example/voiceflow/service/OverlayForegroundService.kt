@@ -104,7 +104,7 @@ class OverlayForegroundService : LifecycleService(), SavedStateRegistryOwner {
     /** 0..1: how much of the silence before the automatic confirm is used up (its last part only). */
     private val silence = MutableStateFlow(0f)
 
-    /** What the sphere's glass refracts. */
+    /** What the bubble refracts. */
     private val backdrop = Backdrop()
 
     private var levelJob: Job? = null

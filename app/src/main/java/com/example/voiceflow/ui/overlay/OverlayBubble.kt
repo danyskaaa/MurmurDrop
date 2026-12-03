@@ -100,7 +100,7 @@ private enum class CircleContent { NONE, MIC }
 /**
  * The whole overlay, laid out inside a fixed-size window (see [OverlayWindow]):
  * - a primary circle that morphs dot (18dp) → mic button (56dp) in place;
- * - while recording: one sphere of watery glass growing out of the mic, with the timer under it; while
+ * - while recording: one bubble of water growing out of the mic, with the timer under it; while
  *   processing the same sphere turns into a spinning star of water;
  * - a message pill that unfolds from the same spot.
  */

@@ -149,7 +149,7 @@ internal fun PermissionsStep(state: SettingsUiState, onRefresh: () -> Unit) {
             PermissionItem(
                 Icons.Outlined.AccessibilityNew,
                 "Accessibility service",
-                "Finds the text field you're in and inserts your text, and lets the glass sphere bend the screen behind it. Screen content is never stored or sent.",
+                "Finds the text field you're in and inserts your text, and lets the water sphere bend the screen behind it. Screen content is never stored or sent.",
                 permissions.accessibility,
             ) { context.startActivitySafely(Permissions.accessibilitySettingsIntent()) }
         }

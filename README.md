@@ -32,7 +32,7 @@
 | | |
 | --- | --- |
 | **Works in any app** | In a text field the bubble is a mic button; everywhere else it shrinks to a dot you can ignore. |
-| **Shows it's listening** | One clear drop of glass that bends the screen behind it, with a glowing horizon, with the timer under it, ripples with your voice. Room noise keeps it calm. |
+| **Shows it's listening** | One clear water bubble that gently bends the screen behind it, with the timer under it, ripples with your voice. Room noise keeps it calm. |
 | **Cleans up what you said** | Ums go, punctuation appears, and your custom vocabulary is spelled right. |
 | **Keeps your emphasis** | Say a word noticeably louder and it comes back in CAPS. |
 | **Drops text in place** | The accessibility service inserts it into the focused field. If a field refuses, it's on your clipboard. |
@@ -125,7 +125,7 @@ Or open the folder in Android Studio and press **Run**. Unit tests: `./gradlew t
 
 ## Privacy
 
-Audio is recorded to the app's cache, sent to Groq for transcription, and deleted. The transcript goes to the cleanup provider you chose. The accessibility service reads only the focused input field to insert text. While you record, it also takes pictures of the screen so the glass sphere can bend what is behind it; they stay in memory and are never saved or sent. Windows that apps protect from screenshots are never captured.
+Audio is recorded to the app's cache, sent to Groq for transcription, and deleted. The transcript goes to the cleanup provider you chose. The accessibility service reads only the focused input field to insert text. While you record, it also takes pictures of the screen so the water sphere can bend what is behind it; they stay in memory and are never saved or sent. Windows that apps protect from screenshots are never captured.
 
 ## Website
 

@@ -28,7 +28,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * - Android 14+: each window below is captured by itself, so the overlay is never in the picture.
  * - Android 11-13: only the whole screen can be captured, overlay included; the part under the
  *   overlay is kept from before.
- * - Older, or no accessibility service: nothing; the sphere is plain translucent glass.
+ * - Older, or no accessibility service: nothing; the sphere is plain translucent water.
  */
 internal class BackdropCapture(
     private val target: Backdrop,
