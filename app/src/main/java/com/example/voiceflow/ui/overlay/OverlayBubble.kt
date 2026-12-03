@@ -111,6 +111,7 @@ fun OverlayBubble(
     level: Float,
     accent: Color,
     dockedRight: Boolean,
+    away: Boolean,
     silence: () -> Float,
     touch: SphereTouch,
     onMicClick: () -> Unit,
@@ -144,6 +145,7 @@ fun OverlayBubble(
             target = when {
                 hasMessage -> 0.dp // the message pill takes its place
                 sphere -> 0.dp // dissolves into the sphere
+                away -> 0.dp // comes back only once the window is home
                 presentation == OverlayPresentation.HIDDEN -> 0.dp
                 presentation == OverlayPresentation.DOT -> DotSize
                 else -> ButtonSize
@@ -177,7 +179,7 @@ fun OverlayBubble(
         } else if (processing) {
             Box(Modifier.anchorPlaced(width = { SphereSize }, height = { SphereSize }).hitRegion().semantics { contentDescription = "Processing" })
         }
-        SphereTimer(recording != null, lastRecording[0]?.startedAtElapsed ?: 0L, touch, motion)
+        SphereTimer(recording != null, lastRecording[0]?.startedAtElapsed ?: 0L, motion)
 
         // The pill keeps its final width from the first frame (no width animation, no clipping):
         // it fades and scales about its docked-edge end, which stays fixed next to the anchor.
@@ -273,9 +275,9 @@ private fun PrimaryCircle(
     }
 }
 
-/** The timer, right under the sphere; it steps aside while the sphere is pulled. */
+/** The timer, right under the sphere, travelling with it; it steps aside when the sphere is about to go. */
 @Composable
-private fun BoxScope.SphereTimer(visible: Boolean, startedAt: Long, touch: SphereTouch, motion: SphereMotion) {
+private fun BoxScope.SphereTimer(visible: Boolean, startedAt: Long, motion: SphereMotion) {
     val shown = animateFloatAsState(if (visible) 1f else 0f, if (visible) tween(220, 180, FastOutSlowInEasing) else tween(120), label = "timer")
     if (!visible && shown.value <= 0f) return
     Box(
@@ -283,9 +285,7 @@ private fun BoxScope.SphereTimer(visible: Boolean, startedAt: Long, touch: Spher
             .align(Alignment.Center)
             .offset(y = TimerDrop)
             .graphicsLayer {
-                // The sphere passes over it on its way down.
-                val aside = if (touch.armed) 0f else 1f - 0.7f * (motion.y / (40.dp.toPx())).coerceIn(0f, 1f)
-                alpha = shown.value * aside
+                alpha = shown.value * (1f - 0.75f * motion.danger)
                 val s = 0.7f + 0.3f * shown.value
                 scaleX = s
                 scaleY = s

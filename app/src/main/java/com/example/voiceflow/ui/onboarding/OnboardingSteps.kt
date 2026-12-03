@@ -101,7 +101,7 @@ internal fun HowItWorksStep() {
     StepHeader("Speak naturally, drop clean text", "A floating mic for any app. Talk, and punctuated text lands in the field you're typing in.")
     DictationDemo(Modifier.fillMaxWidth())
     DropText(
-        "Pull the sphere down to cancel. After 5 seconds of silence it finishes by itself. Or hold the mic while you talk and let go to finish.",
+        "Drag the sphere anywhere you like; pull it straight down until it turns red, or flick it down, to cancel. After 5 seconds of silence it finishes by itself. Or hold the mic while you talk and let go to finish.",
         style = Drop.type.note,
         color = Drop.colors.inkSoft,
         modifier = Modifier.padding(horizontal = 4.dp),

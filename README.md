@@ -32,11 +32,11 @@
 | | |
 | --- | --- |
 | **Works in any app** | In a text field the bubble is a mic button; everywhere else it shrinks to a dot you can ignore. |
-| **Shows it's listening** | One sphere of water, with the timer under it, ripples with your voice. Room noise keeps it calm. |
+| **Shows it's listening** | One dark drop of water with a glowing horizon, with the timer under it, ripples with your voice. Room noise keeps it calm. |
 | **Cleans up what you said** | Ums go, punctuation appears, and your custom vocabulary is spelled right. |
 | **Keeps your emphasis** | Say a word noticeably louder and it comes back in CAPS. |
 | **Drops text in place** | The accessibility service inserts it into the focused field. If a field refuses, it's on your clipboard. |
-| **Tap or hold** | Tap the mic and tap the sphere when you're done (5 seconds of silence also finishes), or hold the mic while you talk. Pull or flick the sphere down to cancel. |
+| **Tap or hold** | Tap the mic and tap the sphere when you're done (5 seconds of silence also finishes), or hold the mic while you talk. Drag the sphere anywhere; pull it straight down until it turns red, or flick it down, to cancel. |
 | **Moves out of the way** | Drag the mic anywhere; it springs to the nearest edge. |
 | **Counts your progress** | Words spoken, time recorded and your streak of days in a row, for All time or This week. Stored only on your phone. |
 

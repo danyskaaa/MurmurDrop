@@ -198,7 +198,7 @@ class OverlayForegroundService : LifecycleService(), SavedStateRegistryOwner {
                     container.applicationScope.launch { container.appPreferences.setOverlayPosition(pos) }
                 },
                 recording = gestures,
-            ) { dockedRight, touch ->
+            ) { dockedRight, away, touch ->
                 val currentState by state.collectAsState()
                 val currentPresentation by presentation.collectAsState()
                 val currentLevel by level.collectAsState()
@@ -210,6 +210,7 @@ class OverlayForegroundService : LifecycleService(), SavedStateRegistryOwner {
                         level = currentLevel,
                         accent = currentSettings.accentColor?.let { Color(it) } ?: Drop.colors.accent,
                         dockedRight = dockedRight,
+                        away = away,
                         silence = { silence.value },
                         touch = touch,
                         onMicClick = ::onMicClick,
