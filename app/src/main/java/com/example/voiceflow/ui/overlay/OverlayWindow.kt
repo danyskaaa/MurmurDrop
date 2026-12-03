@@ -87,6 +87,26 @@ class OverlayWindow<T>(
             // Position against the whole display, so CENTER_VERTICAL means the screen's center.
             fitInsetsTypes = 0
         }
+        disableMoveAnimation()
+    }
+
+    /**
+     * Android slides a window whenever its top-left corner moves. Ours moves on every resize (the
+     * window grows and shrinks about the circle), so that slide made the content fly in sideways on
+     * expand and jerk again at the delayed shrink, although the circle itself never moved.
+     */
+    private fun WindowManager.LayoutParams.disableMoveAnimation() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            setCanPlayMoveAnimation(false)
+            return
+        }
+        // Before Android 14 the same switch exists only as a private flag; without it we merely keep the slide.
+        try {
+            val field = WindowManager.LayoutParams::class.java.getField("privateFlags")
+            field.setInt(this, field.getInt(this) or PRIVATE_FLAG_NO_MOVE_ANIMATION)
+        } catch (e: ReflectiveOperationException) {
+            android.util.Log.w("OverlayWindow", "Cannot disable the window move animation", e)
+        }
     }
 
     /** Touch targets reported by the content; gestures elsewhere in the window are ignored. */
@@ -164,6 +184,8 @@ class OverlayWindow<T>(
     fun setSize(target: OverlayWindowSize) {
         pendingShrink?.let(handler::removeCallbacks)
         pendingShrink = null
+        // Expand from where the overlay really is: pick up a screen change made while it sat idle.
+        onScreenChanged()
         if (target == size) return
         if (target.ordinal > size.ordinal || root == null) {
             applySize(target)
@@ -416,12 +438,16 @@ class OverlayWindow<T>(
      * a Compose animation frame — and it does nothing when the params have not changed.
      */
     private fun updateLayout() {
+        // (Valid as soon as addView returned, even before the first attach; hide() clears root.)
         val view = root ?: return
-        if (!view.isAttachedToWindow) return
         val snapshot = snapshot()
         if (snapshot == applied) return
-        applied = snapshot
-        windowManager.updateViewLayout(view, params)
+        try {
+            windowManager.updateViewLayout(view, params)
+            applied = snapshot
+        } catch (e: IllegalArgumentException) {
+            android.util.Log.w("OverlayWindow", "Window is gone", e)
+        }
     }
 
     private fun screenBounds(): Rect =
@@ -437,6 +463,9 @@ class OverlayWindow<T>(
     private companion object {
         /** Longer than the collapse springs in OverlayBubble. */
         const val SHRINK_DELAY_MS = 850L
+
+        /** WindowManager.LayoutParams.PRIVATE_FLAG_NO_MOVE_ANIMATION (hidden). */
+        const val PRIVATE_FLAG_NO_MOVE_ANIMATION = 0x40
 
         /** spring(DampingRatioMediumBouncy, StiffnessMediumLow) for drag-follow and the settle. */
         const val SPRING_DAMPING = 0.5f

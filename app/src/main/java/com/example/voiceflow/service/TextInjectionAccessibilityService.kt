@@ -13,6 +13,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 import androidx.core.os.bundleOf
 import com.example.voiceflow.domain.text.TextMerge
 import com.example.voiceflow.util.copyToClipboard
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -102,8 +103,8 @@ class TextInjectionAccessibilityService : AccessibilityService() {
 
     // --- Text injection ---
 
-    /** Must be called on the main thread. */
-    fun insertText(text: String): InjectionOutcome {
+    /** Must be called on the main thread. Suspends briefly while the target app applies focus or text. */
+    suspend fun insertText(text: String): InjectionOutcome {
         val target = resolveTarget()
         if (target == null) {
             Log.d(TAG, "No editable target; copying to clipboard")
@@ -121,6 +122,7 @@ class TextInjectionAccessibilityService : AccessibilityService() {
             if (!target.isPassword && target.supports(AccessibilityNodeInfo.ACTION_SET_TEXT) && setTextAtCursor(target, text)) {
                 return InjectionOutcome.INSERTED
             }
+            // Reached only if the field is unchanged, so this can't insert the text a second time.
             // WebViews / custom editors often lack ACTION_SET_TEXT (or ignore it) but accept a paste.
             copyToClipboard(text)
             return if (target.performAction(AccessibilityNodeInfo.ACTION_PASTE)) {
@@ -204,7 +206,7 @@ class TextInjectionAccessibilityService : AccessibilityService() {
      * With the keyboard closed (e.g. Telegram), the field isn't focused and may ignore SET_TEXT or
      * keep drawing its own placeholder. Focus it first; click if focusing alone doesn't take.
      */
-    private fun ensureFocused(node: AccessibilityNodeInfo) {
+    private suspend fun ensureFocused(node: AccessibilityNodeInfo) {
         if (node.isFocused) return
         val focusOk = node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         node.refresh()
@@ -215,11 +217,16 @@ class TextInjectionAccessibilityService : AccessibilityService() {
         } else {
             Log.d(TAG, "Focus target: focus=$focusOk")
         }
+        delay(FOCUS_SETTLE_MS) // a newly focused field updates its text/hint/cursor asynchronously
     }
 
-    private fun setTextAtCursor(node: AccessibilityNodeInfo, insertion: String): Boolean {
+    private suspend fun setTextAtCursor(node: AccessibilityNodeInfo, insertion: String): Boolean {
+        val reported = node.text?.toString()
         // A placeholder ("Сообщение") is not body text: an empty field gets exactly the dictation.
-        val existing = TextMerge.realText(node.text, node.hintText, node.isShowingHintText, node.contentDescription)
+        val known = TextMerge.realText(
+            node.text, node.hintText, node.isShowingHintText, node.contentDescription, node.textSelectionStart,
+        )
+        val existing = if (known.isNotEmpty() && isUnselectablePlaceholder(node, known)) "" else known
         val (start, end) = if (existing.isEmpty()) -1 to -1 else node.textSelectionStart to node.textSelectionEnd
         val merged = TextMerge.merge(existing, start, end, insertion)
         val ok = node.performAction(
@@ -227,20 +234,48 @@ class TextInjectionAccessibilityService : AccessibilityService() {
             bundleOf(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE to merged.text),
         )
         // Some views report success but drop the text: verify, so the caller can fall back to paste.
-        // (A view that hides its text reports null: trust its ok then, rather than paste a duplicate.)
-        val applied = ok && node.refresh() && node.text.let { it == null || it.toString().contains(insertion.trim()) }
-        Log.d(TAG, "SET_TEXT ok=$ok applied=$applied existing=${existing.length} chars")
-        if (applied) {
-            node.performAction(
-                AccessibilityNodeInfo.ACTION_SET_SELECTION,
-                bundleOf(
-                    AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT to merged.cursor,
-                    AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT to merged.cursor,
-                ),
-            )
+        // Others (WebViews) apply it late, so wait before concluding that. Any change counts as applied,
+        // and so does a view that vanished or hides its text: pasting on top would duplicate it.
+        var applied = false
+        if (ok) {
+            for (attempt in 0 until VERIFY_ATTEMPTS) {
+                val now = if (node.refresh()) node.text?.toString() else null
+                applied = now == null || now != reported || now == merged.text
+                if (applied) break
+                delay(VERIFY_INTERVAL_MS)
+            }
         }
+        Log.d(TAG, "SET_TEXT ok=$ok applied=$applied existing=${existing.length} chars")
+        if (applied) node.select(merged.cursor, merged.cursor)
         return applied
     }
+
+    /**
+     * Catches placeholders in any language: short text with the cursor reported at its start (or not
+     * at all). The cursor can be moved to the end of real text, but an empty field refuses, because
+     * its buffer has no such position. Only for native EditTexts, where that refusal is reliable.
+     */
+    private fun isUnselectablePlaceholder(node: AccessibilityNodeInfo, text: String): Boolean {
+        val start = node.textSelectionStart
+        val end = node.textSelectionEnd
+        if (start > 0 || end > 0 || text.length > MAX_PLACEHOLDER_LENGTH || !node.isFocused) return false
+        if (node.className?.toString() != "android.widget.EditText") return false
+        if (!node.supports(AccessibilityNodeInfo.ACTION_SET_SELECTION)) return false
+        if (!node.select(text.length, text.length)) {
+            Log.d(TAG, "Text is an unselectable placeholder")
+            return true
+        }
+        if (start == 0) node.select(0, 0) // real text: put the cursor back
+        return false
+    }
+
+    private fun AccessibilityNodeInfo.select(start: Int, end: Int): Boolean = performAction(
+        AccessibilityNodeInfo.ACTION_SET_SELECTION,
+        bundleOf(
+            AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT to start,
+            AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT to end,
+        ),
+    )
 
     private fun AccessibilityNodeInfo.isOwn(): Boolean = packageName?.toString() == ownPackage
 
@@ -335,6 +370,10 @@ class TextInjectionAccessibilityService : AccessibilityService() {
         private const val TAG = "TextInjection"
         private const val FAST_UPDATE_MS = 80L
         private const val CONTENT_UPDATE_MS = 350L
+        private const val FOCUS_SETTLE_MS = 120L
+        private const val VERIFY_ATTEMPTS = 6
+        private const val VERIFY_INTERVAL_MS = 70L
+        private const val MAX_PLACEHOLDER_LENGTH = 60
         private const val MAX_SCAN_NODES = 500
 
         @Volatile

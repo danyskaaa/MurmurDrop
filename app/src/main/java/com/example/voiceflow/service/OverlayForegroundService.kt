@@ -276,6 +276,8 @@ class OverlayForegroundService : LifecycleService(), SavedStateRegistryOwner {
     }
 
     private fun cancelRecording() {
+        // A late tap on the collapsing ✕ must not reset a dictation that is already processing.
+        if (state.value !is OverlayState.Recording) return
         levelJob?.cancel()
         level.value = 0f
         recorder.cancel()
@@ -297,6 +299,7 @@ class OverlayForegroundService : LifecycleService(), SavedStateRegistryOwner {
         when (result) {
             is PipelineResult.Success -> {
                 if (BuildConfig.DEBUG) Log.d(TAG, "raw=\"${result.rawTranscript}\" cleaned=\"${result.text}\"")
+                if (state.value != OverlayState.Processing) return // delivered once per confirmation
                 deliver(result)
                 recordUsage(result.text, durationMs)
             }
@@ -306,7 +309,7 @@ class OverlayForegroundService : LifecycleService(), SavedStateRegistryOwner {
     }
 
     /** Injects into the focused field via the accessibility service, falling back to the clipboard. */
-    private fun deliver(result: PipelineResult.Success) {
+    private suspend fun deliver(result: PipelineResult.Success) {
         val outcome = TextInjectionAccessibilityService.instance?.insertText(result.text)
             ?: run {
                 copyToClipboard(result.text)

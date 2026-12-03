@@ -11,13 +11,22 @@ object TextMerge {
      * The user's real text in a field, or "" when the field only shows its placeholder.
      * Some apps (Telegram's "Сообщение"/"Message") draw their own hint and report it as the node
      * text without setting isShowingHintText, so also compare against the hint and content description.
+     * Well-known placeholders count too, unless the cursor sits inside the text ([selectionStart] > 0),
+     * which an empty field cannot report: then the user really typed that word.
      */
-    fun realText(text: CharSequence?, hint: CharSequence?, showingHint: Boolean, description: CharSequence? = null): String {
+    fun realText(
+        text: CharSequence?,
+        hint: CharSequence?,
+        showingHint: Boolean,
+        description: CharSequence? = null,
+        selectionStart: Int = -1,
+    ): String {
         val value = text?.toString().orEmpty()
-        if (showingHint || value.isBlank()) return ""
-        val trimmed = value.trim()
-        if (!hint.isNullOrBlank() && trimmed == hint.toString().trim()) return ""
-        if (!description.isNullOrBlank() && trimmed == description.toString().trim()) return ""
+        val normalized = Placeholders.normalize(value)
+        if (showingHint || normalized.isEmpty() && value.none { it in ".…:" }) return ""
+        if (!hint.isNullOrBlank() && normalized == Placeholders.normalize(hint)) return ""
+        if (!description.isNullOrBlank() && normalized == Placeholders.normalize(description)) return ""
+        if (selectionStart <= 0 && Placeholders.isKnown(value)) return ""
         return value
     }
 
