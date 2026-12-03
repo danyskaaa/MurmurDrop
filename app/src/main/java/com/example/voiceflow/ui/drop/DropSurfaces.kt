@@ -27,19 +27,23 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
 
 /** Page background with a soft pool of blue at the top. */
 @Composable
 fun Modifier.dropPage(): Modifier {
     val c = Drop.colors
+    // So slow that it is felt rather than seen.
+    val clock = rememberWaveClock(moving = true, periodMs = 26_000)
     return drawWithCache {
         val pool = Brush.verticalGradient(listOf(c.pagePool, c.page), endY = minOf(size.height, 380.dp.toPx()).coerceAtLeast(1f))
-        // Big still drops of light behind the cards; the cards slide over them.
+        // Big drops of light drifting behind the cards; the cards slide over them.
         fun spot(x: Float, y: Float, r: Float): Triple<Brush, Float, Offset> {
             val center = Offset(size.width * x, size.height * y)
             val radius = (size.width * r).coerceAtLeast(1f)
@@ -48,7 +52,10 @@ fun Modifier.dropPage(): Modifier {
         val spots = listOf(spot(0.95f, 0.16f, 0.6f), spot(0.02f, 0.52f, 0.55f), spot(0.85f, 0.9f, 0.7f))
         onDrawBehind {
             drawRect(pool)
-            spots.forEach { (brush, radius, center) -> drawCircle(brush, radius, center) }
+            spots.forEachIndexed { i, (brush, radius, center) ->
+                val a = TAU * (clock.value + i / 3f)
+                translate(size.width * 0.06f * sin(a), size.width * 0.05f * cos(a)) { drawCircle(brush, radius, center) }
+            }
         }
     }
 }
@@ -83,11 +90,17 @@ fun DropCard(
                 val sheen = Brush.radialGradient(
                     listOf(Color.White.copy(alpha = if (c.isLight) 0.7f else 0.07f), Color.Transparent), sheenCenter, sheenRadius,
                 )
-                val stroke = Stroke(2.5.dp.toPx()) // the outer half is clipped
+                // A soft rim: a few faint lines, each wider, instead of one hard one (the outer half is clipped).
+                val strokes = listOf(1.5f, 4f, 8f, 13f).map { Stroke(it.dp.toPx()) }
+                val glow = Brush.radialGradient(
+                    listOf(c.accent.copy(alpha = if (c.isLight) 0.1f else 0.13f), Color.Transparent),
+                    Offset(size.width * 0.85f, size.height), (size.width * 0.7f).coerceAtLeast(1f),
+                )
                 onDrawBehind {
                     drawRect(fill)
                     drawCircle(sheen, sheenRadius, sheenCenter)
-                    drawOutline(outline, edge, style = stroke)
+                    drawRect(glow)
+                    strokes.forEach { drawOutline(outline, edge, alpha = 0.3f, style = it) }
                 }
             },
         propagateMinConstraints = true,
@@ -95,6 +108,31 @@ fun DropCard(
         CompositionLocalProvider(LocalInk provides ink, content = content)
     }
 }
+
+/** Translucent water in [shape] (clip to it first): clearer at the top, a soft rim, light on its upper left. */
+fun Modifier.waterBody(shape: Shape, color: Color, top: Float, bottom: Float, light: Boolean): Modifier = drawWithCache {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val fill = Brush.verticalGradient(listOf(color.copy(alpha = top), color.copy(alpha = bottom)))
+    val rim = Brush.linearGradient(
+        0f to Color.White.copy(alpha = if (light) 0.5f else 0.18f),
+        0.5f to color.copy(alpha = 0.1f),
+        1f to color.copy(alpha = 0.3f),
+        start = Offset.Zero,
+        end = Offset(size.width * 0.7f, size.height),
+    )
+    val strokes = listOf(1.5f, 3.5f, 7f).map { Stroke(it.dp.toPx()) }
+    val sheenRadius = (size.width * 0.4f).coerceAtLeast(1f)
+    val sheenCenter = Offset(size.width * 0.25f, 0f)
+    val sheen = Brush.radialGradient(listOf(Color.White.copy(alpha = if (light) 0.35f else 0.1f), Color.Transparent), sheenCenter, sheenRadius)
+    onDrawBehind {
+        drawRect(fill)
+        drawCircle(sheen, sheenRadius, sheenCenter)
+        strokes.forEach { drawOutline(outline, rim, alpha = 0.5f, style = it) }
+    }
+}
+
+/** [color] as water that lets its ground through, for fills without text on them. */
+fun clearWater(color: Color): Brush = Brush.verticalGradient(listOf(lerp(color, Color.White, 0.3f).copy(alpha = color.alpha * 0.55f), color.copy(alpha = color.alpha * 0.85f)))
 
 /** [color] as a lit body of water, for fills. */
 fun waterBrush(color: Color): Brush = Brush.verticalGradient(listOf(lerp(color, Color.White, 0.2f), color))

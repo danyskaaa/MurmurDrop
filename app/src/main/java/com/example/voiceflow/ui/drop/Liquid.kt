@@ -38,7 +38,7 @@ import kotlin.math.sin
  * seamless. All of it is read in draw blocks: a moving surface redraws, it never recomposes.
  */
 
-private const val TAU = 2f * PI.toFloat()
+internal const val TAU = 2f * PI.toFloat()
 
 /** Surface offset at [t] (0..1 across), about -1..1. [clock] in turns. */
 internal fun wave(t: Float, clock: Float, crests: Float = 1.3f): Float =

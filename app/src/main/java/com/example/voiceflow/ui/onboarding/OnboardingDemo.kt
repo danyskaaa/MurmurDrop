@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.geometry.CornerRadius
@@ -47,6 +48,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import com.example.voiceflow.ui.overlay.SphereTouch
 import com.example.voiceflow.ui.overlay.WaterSphere
+import com.example.voiceflow.ui.overlay.drawWaterButton
 import com.example.voiceflow.ui.overlay.rememberSphereMotion
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -181,6 +183,7 @@ private fun BoxScope.DemoOverlay(stage: DemoStage, time: () -> Float, seconds: I
         unit = density.density,
         startKey = recording.takeIf { it },
     )
+    val micBody = remember { Path() }
     val mic = animateFloatAsState(if (recording || processing) 0f else 1f, label = "mic")
 
     Box(
@@ -201,9 +204,9 @@ private fun BoxScope.DemoOverlay(stage: DemoStage, time: () -> Float, seconds: I
                     scaleX = press
                     scaleY = press
                 }
-                .background(colors.accent, CircleShape),
+                .drawBehind { drawWaterButton(colors.accent, 1f, pulse(time(), MIC_TAP).coerceIn(0f, 1f), micBody) },
             contentAlignment = Alignment.Center,
-        ) { DropIcon(Icons.Rounded.Mic, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(26.dp)) }
+        ) { DropIcon(Icons.Rounded.Mic, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp)) }
         if (recording || processing || !motion.atRest) {
             WaterSphere(
                 motion,

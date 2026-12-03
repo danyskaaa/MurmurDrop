@@ -5,7 +5,9 @@ import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -16,7 +18,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.platform.LocalDensity
@@ -52,14 +57,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
@@ -73,6 +74,7 @@ import com.example.voiceflow.ui.drop.Drop
 import com.example.voiceflow.ui.drop.DropIcon
 import com.example.voiceflow.ui.drop.DropText
 import com.example.voiceflow.ui.drop.LocalInk
+import com.example.voiceflow.ui.drop.waterBody
 import kotlin.math.roundToInt
 
 /** How much of the idle bubble to show, based on what the user can type into right now. */
@@ -88,6 +90,7 @@ private val SphereSize = 116.dp
 /** Center of the timer below the sphere's center. */
 private val TimerDrop = 76.dp
 private val TimerFill = Color(0xC71C1C22)
+private val MicShade = Color(0x4D081226)
 private val SphereDanger = Color(0xFFE53935)
 
 // One motion language for every state change: the same low-bounce spring for all sizes and the
@@ -222,8 +225,19 @@ private fun PrimaryCircle(
     onClick: () -> Unit,
 ) {
     val animatedSize by animateDpAsState(target, SizeSpring, label = "circleSize")
-    val alpha by animateFloatAsState(if (translucent) 0.75f else 0.95f, FadeSpec, label = "circleAlpha")
+    val alpha by animateFloatAsState(if (translucent) 0.85f else 1f, FadeSpec, label = "circleAlpha")
     val circleColor by animateColorAsState(accent.copy(alpha = alpha), tween(180), label = "circleColor")
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    // The water moves when touched or when it changes size, then lies still: no frames while idle.
+    val wake = remember { Animatable(0f) }
+    LaunchedEffect(target, pressed) {
+        if (target > 0.dp) {
+            wake.snapTo(1f)
+            wake.animateTo(0f, tween(1100, easing = LinearOutSlowInEasing))
+        }
+    }
+    val body = remember { Path() }
     if (animatedSize < 1.dp) return
 
     Box(
@@ -234,14 +248,7 @@ private fun PrimaryCircle(
             .hitRegion(),
         propagateMinConstraints = true,
     ) {
-        Box(
-            Modifier
-                .shadow(if (translucent) 1.dp else 4.dp, CircleShape)
-                .drawBehind {
-                    drawCircle(circleColor)
-                    drawCircle(TopLight, alpha = 0.22f * circleColor.alpha) // light from above, like on a drop
-                },
-        )
+        Canvas(Modifier) { drawWaterButton(circleColor.copy(alpha = 1f), alpha, wake.value, body) }
         AnimatedContent(
             targetState = content,
             transitionSpec = {
@@ -252,7 +259,7 @@ private fun PrimaryCircle(
             label = "circleIcon",
             modifier = Modifier
                 .clip(CircleShape)
-                .clickable(role = Role.Button, onClick = onClick),
+                .clickable(interaction, LocalIndication.current, role = Role.Button, onClick = onClick),
         ) { kind ->
             // Icons keep their own size and scale with the diameter around the center, so they
             // shrink concentrically instead of being squashed by the circle.
@@ -269,7 +276,13 @@ private fun PrimaryCircle(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 when (kind) {
                     CircleContent.NONE -> Unit
-                    CircleContent.MIC -> DropIcon(Icons.Rounded.Mic, contentDescription = "Start dictation", tint = onColor(accent), modifier = iconModifier(26.dp))
+                    CircleContent.MIC -> {
+                        // White, in a soft halo of shade: readable on any app behind.
+                        for (spread in intArrayOf(30, 28)) {
+                            DropIcon(Icons.Rounded.Mic, contentDescription = null, tint = MicShade, modifier = iconModifier(spread.dp))
+                        }
+                        DropIcon(Icons.Rounded.Mic, contentDescription = "Start dictation", tint = Color.White, modifier = iconModifier(26.dp))
+                    }
                 }
             }
         }
@@ -329,9 +342,10 @@ private fun MessagePill(
             Modifier
                 .padding(vertical = 6.dp)
                 .hitRegion()
-                .shadow(4.dp, MessageShape)
                 .clip(MessageShape)
-                .background(Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(container, Color.White, 0.12f), container)))
+                // Over any app: clear enough to be water, dense enough to be read.
+                .background(Drop.colors.page.copy(alpha = 0.86f))
+                .waterBody(MessageShape, container.copy(alpha = 1f), container.alpha * 0.6f, container.alpha, Drop.colors.isLight)
                 .clickable(role = Role.Button, onClick = onClick)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -379,8 +393,6 @@ private fun Modifier.anchorWrapped(dockedRight: Boolean, endInset: Dp): Modifier
 }
 
 private fun evenPx(px: Float): Int = ((px.coerceAtLeast(0f) / 2f).roundToInt() * 2)
-
-private fun onColor(background: Color) = if (background.luminance() > 0.55f) Color(0xFF101014) else Color.White
 
 private fun formatElapsed(ms: Long): String {
     val totalSeconds = ms / 1000

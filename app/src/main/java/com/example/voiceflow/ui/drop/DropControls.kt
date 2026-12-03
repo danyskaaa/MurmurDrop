@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -127,7 +128,7 @@ fun DropButton(
     val c = Drop.colors
     val interaction = remember { MutableInteractionSource() }
     val ink = when (kind) {
-        DropButtonKind.Filled -> c.onAccent
+        DropButtonKind.Filled -> c.onWash
         DropButtonKind.Soft -> c.onWash
         else -> c.accent
     }
@@ -138,9 +139,9 @@ fun DropButton(
             .clip(DropPillShape)
             .then(
                 when (kind) {
-                    DropButtonKind.Filled -> Modifier.background(waterBrush(c.accent))
-                    DropButtonKind.Soft -> Modifier.background(c.wash)
-                    DropButtonKind.Outline -> Modifier.border(1.5.dp, c.accent.copy(alpha = 0.45f), DropPillShape)
+                    DropButtonKind.Filled -> Modifier.waterBody(DropPillShape, c.accent, 0.22f, 0.4f, c.isLight)
+                    DropButtonKind.Soft -> Modifier.waterBody(DropPillShape, c.accent, 0.1f, 0.2f, c.isLight)
+                    DropButtonKind.Outline -> Modifier.waterBody(DropPillShape, c.accent, 0.03f, 0.08f, c.isLight).border(1.dp, c.accent.copy(alpha = 0.3f), DropPillShape)
                     DropButtonKind.Quiet -> Modifier
                 },
             )
@@ -191,7 +192,7 @@ fun DropSwitch(checked: Boolean, enabled: Boolean = true) {
     val start = animateFloatAsState(target, if (checked) slow else fast, label = "start")
     val end = animateFloatAsState(target, if (checked) fast else slow, label = "end")
     val channel = remember { Path() }
-    val edge by animateColorAsState(if (checked) c.accent else c.inkSoft.copy(alpha = 0.6f), tween(220), label = "edge")
+    val edge by animateColorAsState(if (checked) c.accent.copy(alpha = 0.8f) else c.inkSoft.copy(alpha = 0.6f), tween(220), label = "edge")
     val thumb by animateColorAsState(if (checked) c.onAccent else c.inkSoft, tween(220), label = "thumb")
     Canvas(Modifier.size(54.dp, 32.dp).graphicsLayer { alpha = if (enabled) 1f else 0.4f }) {
         val r = size.height / 2f
@@ -204,8 +205,8 @@ fun DropSwitch(checked: Boolean, enabled: Boolean = true) {
             val bulge = r * 0.8f * kotlin.math.sin(fill * kotlin.math.PI.toFloat())
             val front = size.width * fill - bulge / 2f
             clipPath(channel) {
-                drawRect(c.accent, size = Size(front.coerceAtLeast(0f), size.height))
-                if (bulge > 0.5f) drawOval(c.accent, Offset(front - bulge, 0f), Size(bulge * 2f, size.height))
+                drawRect(c.accent, alpha = 0.62f, size = Size(front.coerceAtLeast(0f), size.height))
+                if (bulge > 0.5f) clipRect(left = front.coerceAtLeast(0f)) { drawOval(c.accent, Offset(front - bulge, 0f), Size(bulge * 2f, size.height), alpha = 0.62f) }
             }
         }
         val line = 1.5.dp.toPx()
@@ -275,12 +276,13 @@ fun DropSwitcher(options: List<String>, selected: Int, onSelect: (Int) -> Unit, 
                     ripple = 2.5.dp.toPx(),
                     phase = (flow.from + flow.to) * 4f,
                 )
-                drawPath(path, waterBrush(c.accent))
+                drawPath(path, Brush.verticalGradient(listOf(c.accent.copy(alpha = 0.22f), c.accent.copy(alpha = 0.4f))))
+                drawPath(path, c.accent, alpha = 0.25f, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
             }
             .selectableGroup(),
     ) {
         options.forEachIndexed { i, option ->
-            val ink by animateColorAsState(if (i == selected) c.onAccent else c.inkSoft, tween(180), label = "ink")
+            val ink by animateColorAsState(if (i == selected) c.onWash else c.inkSoft, tween(180), label = "ink")
             Box(
                 Modifier
                     .weight(1f)
@@ -301,7 +303,7 @@ fun DropChip(text: String, modifier: Modifier = Modifier) {
         text,
         style = Drop.type.small,
         color = c.onWash,
-        modifier = modifier.background(c.wash, DropPillShape).padding(horizontal = 12.dp, vertical = 6.dp),
+        modifier = modifier.clip(DropPillShape).waterBody(DropPillShape, c.accent, 0.12f, 0.2f, c.isLight).padding(horizontal = 12.dp, vertical = 6.dp),
     )
 }
 
@@ -338,7 +340,7 @@ fun DropSlider(value: Float, onValueChange: (Float) -> Unit, label: String, modi
         val y = size.height / 2f + 5.dp.toPx()
         val x = pad + (size.width - 2 * pad) * value.coerceIn(0f, 1f)
         drawRoundRect(c.well, Offset(0f, y - h / 2), Size(size.width, h), CornerRadius(h / 2))
-        drawRoundRect(waterBrush(c.accent), Offset(0f, y - h / 2), Size(x, h), CornerRadius(h / 2))
+        drawRoundRect(clearWater(c.accent), Offset(0f, y - h / 2), Size(x, h), CornerRadius(h / 2))
         val drop = Size(26.dp.toPx(), 36.dp.toPx())
         val path = Path().apply { setDrop(drop) }
         translate(x - drop.width / 2, y - drop.height * 0.64f) {
@@ -404,7 +406,7 @@ fun DropField(
                 Row(
                     Modifier
                         .clip(FieldShape)
-                        .background(Brush.verticalGradient(listOf(lerp(c.well, c.ink, 0.04f), c.well)))
+                        .background(Brush.verticalGradient(listOf(c.well, c.well.copy(alpha = c.well.alpha * 0.7f))))
                         .border(if (focused) 2.dp else 1.dp, rim, FieldShape)
                         .heightIn(min = 54.dp)
                         .padding(start = 18.dp, end = if (trailing != null) 4.dp else 18.dp),

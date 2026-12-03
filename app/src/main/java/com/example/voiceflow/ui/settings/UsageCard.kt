@@ -44,7 +44,7 @@ import com.example.voiceflow.ui.drop.DropCard
 import com.example.voiceflow.ui.drop.DropSwitcher
 import com.example.voiceflow.ui.drop.DropText
 import com.example.voiceflow.ui.drop.settleSpring
-import com.example.voiceflow.ui.drop.waterBrush
+import com.example.voiceflow.ui.drop.clearWater
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
@@ -154,7 +154,7 @@ private fun WeekBars(days: List<DayPoint>, today: LocalDate, modifier: Modifier 
                             // Empty days keep a small stub so the week still reads as seven days.
                             .fillMaxHeight(if (point.usage.sessions == 0) 0.06f else (0.1f + 0.9f * fraction).coerceIn(0f, 1f))
                             // A column of water, lighter at its surface.
-                            .background(waterBrush(barColor), CircleShape),
+                            .background(clearWater(barColor), CircleShape),
                     )
                 }
                 Spacer(Modifier.height(6.dp))
