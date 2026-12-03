@@ -49,6 +49,9 @@ class SphereTouch {
     var vx = 0f
     var vy = 0f
 
+    /** The window has room for droplets around the sphere. */
+    var roomy = false
+
     /** Letting go now cancels. */
     var armed by mutableStateOf(false)
 
@@ -101,6 +104,7 @@ internal class SphereMotion {
         private set
     var vy = 0f
         private set
+    val droplets = Droplets()
     private var vPresence = 0f
     private var falling = false
 
@@ -115,6 +119,7 @@ internal class SphereMotion {
         vx = 0f
         vy = 0f
         vPresence = 0f
+        droplets.reset()
         rings[0] = 0f
     }
 
@@ -127,6 +132,7 @@ internal class SphereMotion {
                 falling = true
                 vy = maxOf(vy, touch.throwSpeed.coerceAtMost(2200f * unit), 260f * unit)
             }
+            if (touch.roomy && !falling) droplets.step(h, touch.vx, touch.vy, flow, unit) else droplets.step(h, 0f, 0f, flow, unit)
             if (falling) {
                 vy += 2600f * unit * h
                 y = (y + vy * h).coerceAtMost(MAX_FALL_DP * unit)
@@ -226,7 +232,7 @@ internal fun WaterSphere(motion: SphereMotion, accent: Color, danger: Color, rad
         val heading = if (stretch > 0.001f) atan2(motion.vy, motion.vx) * 180f / PI.toFloat() else 0f
         rotate(heading, at) {
             scale(1f + stretch, 1f - 0.6f * stretch, at) {
-                rotate(-heading, at) { drawSphere(motion, at, r, accent, danger, paths, silence(), backdrop?.layers.orEmpty(), Offset(onScreen[0] + at.x, onScreen[1] + at.y)) }
+                rotate(-heading, at) { drawSphere(motion, at, r, r / radius, accent, danger, paths, silence(), backdrop?.layers.orEmpty(), Offset(onScreen[0] + at.x, onScreen[1] + at.y)) }
             }
         }
         if (motion.intact < 1f) {
@@ -245,9 +251,13 @@ private class SpherePaths {
     val body = Path()
     val inner = Path()
     val lens = LensMesh()
+    val contour = LiquidContour()
+    val dropR = FloatArray(Droplets.COUNT)
+    val dropX = FloatArray(Droplets.COUNT)
+    val dropY = FloatArray(Droplets.COUNT)
 }
 
-private fun DrawScope.drawSphere(m: SphereMotion, c: Offset, r: Float, accent: Color, danger: Color, paths: SpherePaths, silence: Float, behind: List<Backdrop.Layer>, screen: Offset) {
+private fun DrawScope.drawSphere(m: SphereMotion, c: Offset, whole: Float, scale: Float, accent: Color, danger: Color, paths: SpherePaths, silence: Float, behind: List<Backdrop.Layer>, screen: Offset) {
     val t = m.flow
     val lv = m.level
     val pr = m.star
@@ -258,19 +268,46 @@ private fun DrawScope.drawSphere(m: SphereMotion, c: Offset, r: Float, accent: C
     val tint = lerp(lerp(lerp(Ice, accent, 0.35f), shifted, 0.7f * pr), danger, m.danger * 0.85f)
     val light = lerp(tint, Color.White, 0.55f)
 
+    // Droplets thrown off while it is carried; the drop gives them part of its water.
+    val split = !m.droplets.gathered
+    var given = 0f
+    if (split) {
+        for (i in 0 until Droplets.COUNT) {
+            paths.dropX[i] = m.droplets.x[i] * scale
+            paths.dropY[i] = m.droplets.y[i] * scale
+            paths.dropR[i] = whole * Droplets.SIZE[i]
+            val out = smooth((hypot(paths.dropX[i], paths.dropY[i]) / whole - 0.55f) / 0.6f)
+            given += Droplets.SIZE[i] * Droplets.SIZE[i] * out
+        }
+    }
+    val r = whole * sqrt(1f - 0.55f * given.coerceAtMost(0.8f))
+
     // Outline: almost a perfect ball, trembling slightly with the voice; nine turning lobes while processing.
     val body = paths.body
     body.rewind()
-    for (i in 0 until OUTLINE) {
-        val a = i * TURN / OUTLINE
-        val k = 0.99f * (
-            1f + (0.005f + 0.014f * lv) * sin(3 * a + t * 2.1f) + (0.004f + 0.012f * lv) * sin(5 * a - t * 2.9f) + 0.022f * pr * (cos(9 * (a - t * 0.9f)) - 1f)
-            )
-        val x = c.x + cos(a) * r * k
-        val y = c.y + sin(a) * r * k
-        if (i == 0) body.moveTo(x, y) else body.lineTo(x, y)
+    fun shape(a: Float) = 0.99f * (
+        1f + (0.005f + 0.014f * lv) * sin(3 * a + t * 2.1f) + (0.004f + 0.012f * lv) * sin(5 * a - t * 2.9f) + 0.022f * pr * (cos(9 * (a - t * 0.9f)) - 1f)
+        )
+    if (split) {
+        paths.contour.trace(r, { dx, dy -> shape(atan2(dy, dx)) }, paths.dropX, paths.dropY, paths.dropR, Droplets.COUNT, whole * 0.42f, whole * 0.075f) { px, py, n ->
+            // Through the middles of the grid's corners, rounding them.
+            body.moveTo(c.x + (px[n - 1] + px[0]) / 2f, c.y + (py[n - 1] + py[0]) / 2f)
+            for (i in 0 until n) {
+                val j = (i + 1) % n
+                body.quadraticTo(c.x + px[i], c.y + py[i], c.x + (px[i] + px[j]) / 2f, c.y + (py[i] + py[j]) / 2f)
+            }
+            body.close()
+        }
+    } else {
+        for (i in 0 until OUTLINE) {
+            val a = i * TURN / OUTLINE
+            val k = shape(a)
+            val x = c.x + cos(a) * r * k
+            val y = c.y + sin(a) * r * k
+            if (i == 0) body.moveTo(x, y) else body.lineTo(x, y)
+        }
+        body.close()
     }
-    body.close()
 
     /** Height of the horizon at [q] (-1..1 across): nearly level, rippling with the voice, still at the rim. */
     fun horizon(q: Float): Float {
@@ -282,6 +319,17 @@ private fun DrawScope.drawSphere(m: SphereMotion, c: Offset, r: Float, accent: C
     clipPath(body) {
         // The screen behind, bent by the water. Without it the real screen shows through, unbent.
         if (behind.isNotEmpty()) {
+            if (split) {
+                for (i in 0 until Droplets.COUNT) {
+                    // A droplet bends the screen by itself once it is clear of the drop.
+                    val apart = smooth((hypot(paths.dropX[i], paths.dropY[i]) - r) / paths.dropR[i])
+                    if (apart <= 0f) continue
+                    val at = Offset(c.x + paths.dropX[i], c.y + paths.dropY[i])
+                    drawIntoCanvas {
+                        paths.lens.draw(it.nativeCanvas, behind, at.x, at.y, screen.x + paths.dropX[i], screen.y + paths.dropY[i], paths.dropR[i] * 1.2f, t, lv, apart)
+                    }
+                }
+            }
             drawIntoCanvas { paths.lens.draw(it.nativeCanvas, behind, c.x, c.y, screen.x, screen.y, r * 1.02f, t, lv) }
         }
         // Dark above melting into cool blue below; both let the screen through.
@@ -296,7 +344,7 @@ private fun DrawScope.drawSphere(m: SphereMotion, c: Offset, r: Float, accent: C
                 1f to lerp(tint, Ink, 0.4f).copy(alpha = 0.52f),
                 startY = c.y - r, endY = c.y + r,
             ),
-            Offset(c.x - r * 1.1f, c.y - r * 1.1f), Size(r * 2.2f, r * 2.2f),
+            Offset(c.x - r * 4f, c.y - r * 4f), Size(r * 8f, r * 8f),
         )
         // Specks drifting outwards, each in a faint halo so that none has an edge.
         for (n in 0 until SPECKS) {
@@ -329,6 +377,18 @@ private fun DrawScope.drawSphere(m: SphereMotion, c: Offset, r: Float, accent: C
             startY = c.y - r, endY = c.y + r,
         )
         for (k in 1..8) drawPath(body, rim, style = Stroke(r * 0.085f * k))
+        // Each droplet has its own light inside.
+        if (split) {
+            for (i in 0 until Droplets.COUNT) {
+                val apart = smooth((hypot(paths.dropX[i], paths.dropY[i]) - r * 0.8f) / paths.dropR[i])
+                if (apart <= 0f) continue
+                val size = paths.dropR[i]
+                val glow = Offset(c.x + paths.dropX[i], c.y + paths.dropY[i] + size * 0.35f)
+                drawCircle(Brush.radialGradient(listOf(light.copy(alpha = 0.55f * apart), light.copy(alpha = 0f)), glow, size), size, glow)
+                val glint = Offset(c.x + paths.dropX[i] - size * 0.25f, c.y + paths.dropY[i] - size * 0.3f)
+                drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.6f * apart), Color.Transparent), glint, size * 0.45f), size * 0.45f, glint)
+            }
+        }
         // Light gathered along the bottom.
         for (k in 0..8) {
             val alpha = 0.055f + 0.016f * k

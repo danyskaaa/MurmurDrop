@@ -56,12 +56,12 @@ internal class LensMesh {
     }
 
     /** Drawn around ([x], [y]); that point is at ([screenX], [screenY]) on the screen. */
-    fun draw(canvas: Canvas, layers: List<Backdrop.Layer>, x: Float, y: Float, screenX: Float, screenY: Float, r: Float, t: Float, level: Float) {
+    fun draw(canvas: Canvas, layers: List<Backdrop.Layer>, x: Float, y: Float, screenX: Float, screenY: Float, r: Float, t: Float, level: Float, strength: Float = 1f) {
         var n = 0
         for (i in 0..RINGS) {
             val p = radii[i]
             val p7 = p * p * p * p * p * p * p
-            val bend = 0.5f * p + 0.1f * p * p * p + 0.4f * p7
+            val bend = p + (0.5f * p + 0.1f * p * p * p + 0.4f * p7 - p) * strength
             // The voice ripples through the water; nothing moves at the very middle and edge.
             val ripple = 1f + (0.008f + 0.06f * level) * sin(p * 11f - t * 5f) * p * (1f - p) * 4f
             for (s in 0..SECTORS) {

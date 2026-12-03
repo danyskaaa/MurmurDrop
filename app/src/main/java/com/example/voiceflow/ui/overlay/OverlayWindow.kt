@@ -140,6 +140,10 @@ class OverlayWindow<T>(
     private var size = OverlayWindowSize.COMPACT
     private var pendingShrink: Runnable? = null
 
+    /** Wider than usual while the sphere is dragged, for its droplets; only ever changed while it rests. */
+    private var wide = false
+    private val narrow = Runnable { setWide(false) }
+
     /** Read by the Compose content to align itself to the docked edge. */
     private val dockedRightState = mutableStateOf(true)
 
@@ -225,6 +229,9 @@ class OverlayWindow<T>(
         physics.stop()
         physics.mode = Mode.IDLE
         sphereTouch.reset()
+        sphereTouch.roomy = false
+        wide = false
+        handler.removeCallbacks(narrow)
         away = false
         pendingShrink?.let(handler::removeCallbacks)
         pendingShrink = null
@@ -248,7 +255,10 @@ class OverlayWindow<T>(
         if (target != OverlayWindowSize.COMPACT || root == null) {
             applySize(target)
             updateLayout()
-            if (target == OverlayWindowSize.RECORDING && root != null) makeRoom()
+            if (target == OverlayWindowSize.RECORDING && root != null) {
+                if (dragListener.followsSphere) setWide(true)
+                makeRoom()
+            }
         } else {
             val shrink = Runnable {
                 pendingShrink = null
@@ -296,8 +306,8 @@ class OverlayWindow<T>(
     /** Where the overlay is drawn on the screen now. */
     fun area(): Rect? {
         if (root == null) return null
-        val half = dp(OverlayWindowSize.RECORDING.widthDp) / 2
-        return Rect(centerX - half, centerY - half, centerX + half, centerY + dp(SPHERE_BOTTOM_DP))
+        val half = dp(if (wide) 150 else OverlayWindowSize.RECORDING.widthDp / 2)
+        return Rect(centerX - half, centerY - half, centerX + half, centerY + maxOf(half, dp(SPHERE_BOTTOM_DP)))
     }
 
     /** Back to the dock; by now nothing is drawn, and the mic swells up there in place. */
@@ -310,6 +320,15 @@ class OverlayWindow<T>(
         centerY = homeY
         placeWindow()
         away = false
+    }
+
+    private fun setWide(on: Boolean) {
+        handler.removeCallbacks(narrow)
+        if (on == wide) return
+        wide = on
+        sphereTouch.roomy = on
+        applySize(size)
+        updateLayout()
     }
 
     /** Forgets the finger: whatever it still does belongs to a recording that is gone. */
@@ -384,6 +403,7 @@ class OverlayWindow<T>(
             sphereTouch.reset()
             sphereTouch.held = true
             leaveHome()
+            if (size == OverlayWindowSize.RECORDING) setWide(true)
             physics.syncFromParams()
             physics.mode = Mode.CARRY
             slackX = 0f
@@ -601,7 +621,12 @@ class OverlayWindow<T>(
                 running = false
                 vx = 0f
                 vy = 0f
-                if (mode == Mode.PLACE) mode = Mode.IDLE
+                if (mode == Mode.PLACE) {
+                    mode = Mode.IDLE
+                    // By then the droplets are home and nothing moves.
+                    handler.removeCallbacks(narrow)
+                    if (wide) handler.postDelayed(narrow, NARROW_DELAY_MS)
+                }
                 if (mode == Mode.SNAP) {
                     mode = Mode.IDLE
                     onPositionSaved(OverlayPosition(if (dockedRight) screenBounds().width() else 0, centerY))
@@ -628,7 +653,12 @@ class OverlayWindow<T>(
         size = target
         // Even pixels: the content centers on width / 2 and height / 2 exactly, and the window server
         // centers every size with the same rounding, so the circle is the same pixel in every size.
-        params.width = (dp(target.widthDp) + 1) and 1.inv()
+        if (target != OverlayWindowSize.RECORDING) {
+            wide = false
+            sphereTouch.roomy = false
+            handler.removeCallbacks(narrow)
+        }
+        params.width = (dp(if (wide) DROPLETS_WIDTH_DP else target.widthDp) + 1) and 1.inv()
         params.height = (dp(target.heightDp) + 1) and 1.inv()
     }
 
@@ -718,6 +748,8 @@ class OverlayWindow<T>(
 
         /** The sphere, the message and a fall are gone by then; the mic reappears at home. */
         const val HOME_DELAY_MS = 600L
+        const val DROPLETS_WIDTH_DP = 400
+        const val NARROW_DELAY_MS = 1_200L
         const val CARRY_STIFFNESS = 1800f
 
         /** Longer than the collapse springs in OverlayBubble. */
