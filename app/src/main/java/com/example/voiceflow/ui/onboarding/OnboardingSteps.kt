@@ -101,7 +101,7 @@ internal fun HowItWorksStep() {
     StepHeader("Speak naturally, drop clean text", "A floating mic for any app. Talk, and punctuated text lands in the field you're typing in.")
     DictationDemo(Modifier.fillMaxWidth())
     DropText(
-        "While recording, tap ✕ to cancel, or drag the bar to move it out of the way.",
+        "Pull the sphere down to cancel. After 5 seconds of silence it finishes by itself. Or hold the mic while you talk and let go to finish.",
         style = Drop.type.note,
         color = Drop.colors.inkSoft,
         modifier = Modifier.padding(horizontal = 4.dp),
@@ -124,7 +124,7 @@ internal fun PermissionsStep(state: SettingsUiState, onRefresh: () -> Unit) {
     Column {
     SettingsGroup {
         item {
-            PermissionItem(Icons.Outlined.Mic, "Microphone", "Records only between tapping the mic and ✓ or ✕.", permissions.microphone) {
+            PermissionItem(Icons.Outlined.Mic, "Microphone", "Records only from tapping or holding the mic until you finish or cancel.", permissions.microphone) {
                 val activity = context.findActivity()
                 // After "don't ask again" the system dialog no longer appears: open App info instead.
                 val blocked = micAsked && activity != null &&
@@ -347,7 +347,7 @@ internal fun ColumnScope.TryItStep(state: SettingsUiState, onGoTo: (Int) -> Unit
     val needed = remember { arrayOf(state.missingSteps) }
     if (state.missingSteps.isNotEmpty()) needed[0] = state.missingSteps
     Column {
-    StepHeader("Try it right here", "Tap the field below, tap the floating mic, say a sentence, then tap ✓.")
+    StepHeader("Try it right here", "Tap the field below, tap the floating mic, say a sentence, then tap the water sphere.")
     LiquidReveal(permissionMissing || keyMissing) {
         DropCard(Modifier.padding(top = 14.dp), color = Drop.colors.mist, pool = Drop.colors.mist, ink = Drop.colors.onMist) {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {

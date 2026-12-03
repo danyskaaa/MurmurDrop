@@ -32,11 +32,12 @@
 | | |
 | --- | --- |
 | **Works in any app** | In a text field the bubble is a mic button; everywhere else it shrinks to a dot you can ignore. |
-| **Shows it's listening** | A timer strip runs between ✓ and ✕, and sharp dots radiate around it with your voice. Room noise keeps them still. |
+| **Shows it's listening** | One sphere of water, with the timer under it, ripples with your voice. Room noise keeps it calm. |
 | **Cleans up what you said** | Ums go, punctuation appears, and your custom vocabulary is spelled right. |
 | **Keeps your emphasis** | Say a word noticeably louder and it comes back in CAPS. |
 | **Drops text in place** | The accessibility service inserts it into the focused field. If a field refuses, it's on your clipboard. |
-| **Moves out of the way** | Drag it anywhere. While recording it folds into a line between two dots and springs to the nearest edge. |
+| **Tap or hold** | Tap the mic and tap the sphere when you're done (5 seconds of silence also finishes), or hold the mic while you talk. Pull or flick the sphere down to cancel. |
+| **Moves out of the way** | Drag the mic anywhere; it springs to the nearest edge. |
 | **Counts your progress** | Words spoken, time recorded and your streak of days in a row, for All time or This week. Stored only on your phone. |
 
 <p align="center">
@@ -62,12 +63,12 @@ Stats live in a local DataStore file, separate from settings and API keys. There
  mic ──► MediaRecorder (m4a) ──► Groq Whisper ──────────► Groq or Gemini cleanup ──► accessibility service ──► focused field
             │                     whisper-large-v3-turbo    openai/gpt-oss-120b                           (clipboard fallback)
             │                                               gemini-flash-latest
-            └─► level meter ──► dot visualizer + loud-word timeline ──► CAPS
+            └─► level meter ──► water sphere + loud-word timeline ──► CAPS
 ```
 
 | Part | Where |
 | --- | --- |
-| Floating overlay (Compose in a `WindowManager` window, spring physics, drag morph) | `ui/overlay/` |
+| Floating overlay (Compose in a `WindowManager` window, spring physics, water sphere) | `ui/overlay/` |
 | Foreground service: recording, pipeline, overlay state | `service/OverlayForegroundService.kt` |
 | Text insertion and focused-field detection | `service/TextInjectionAccessibilityService.kt` |
 | Groq and Gemini clients, cleanup prompt | `data/remote/`, `domain/prompt/` |

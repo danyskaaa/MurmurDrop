@@ -17,19 +17,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -38,14 +36,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import com.example.voiceflow.ui.overlay.SphereTouch
+import com.example.voiceflow.ui.overlay.WaterSphere
+import com.example.voiceflow.ui.overlay.rememberSphereMotion
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontStyle
@@ -56,16 +58,13 @@ import com.example.voiceflow.ui.drop.Drop
 import com.example.voiceflow.ui.drop.DropCard
 import com.example.voiceflow.ui.drop.DropIcon
 import com.example.voiceflow.ui.drop.DropText
-import com.example.voiceflow.ui.overlay.CloverShape
-import com.example.voiceflow.ui.overlay.DotMatrixVisualizer
-import com.example.voiceflow.ui.overlay.MorphingButtonBody
 import kotlin.math.abs
 import kotlin.math.sin
 
 private enum class DemoStage(val caption: String) {
     IDLE("Tap the mic in any text field"),
     RECORDING("Speak naturally"),
-    CONFIRM("Tap ✓ when you're done"),
+    CONFIRM("Tap the sphere when you're done"),
     PROCESSING("MurmurDrop cleans it up"),
     DONE("Clean text drops in"),
 }
@@ -85,7 +84,7 @@ private fun stageAt(t: Float) = when {
     else -> DemoStage.DONE
 }
 
-private val StripColor = Color(0xFF1C1C22)
+private val TimerFill = Color(0xC71C1C22)
 
 /** A looping miniature of one dictation, built from the overlay's own visualizer and shapes. */
 @Composable
@@ -108,7 +107,7 @@ internal fun DictationDemo(modifier: Modifier = Modifier) {
 
     Column(
         modifier.clearAndSetSemantics {
-            contentDescription = "Demo: tap the floating mic, speak, tap the check mark, and clean text appears in the message field."
+            contentDescription = "Demo: tap the floating mic, speak, tap the water sphere, and clean text appears in the message field."
         },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -172,93 +171,69 @@ private fun SpokenLine(time: () -> Float, modifier: Modifier) {
 private fun BoxScope.DemoOverlay(stage: DemoStage, time: () -> Float, seconds: Int) {
     val colors = Drop.colors
     val recording = stage == DemoStage.RECORDING || stage == DemoStage.CONFIRM
-    // 0 = only the button, 1 = the whole recording bar.
-    val open = { smooth(MIC_TAP, MIC_TAP + 0.5f, time()) * (1f - smooth(CONFIRM_TAP, CONFIRM_TAP + 0.35f, time())) }
+    val processing = stage == DemoStage.PROCESSING
+    val density = LocalDensity.current
+    val motion = rememberSphereMotion(
+        active = recording || processing,
+        processing = processing,
+        level = { voice(time()) },
+        touch = remember { SphereTouch() },
+        unit = density.density,
+        startKey = recording.takeIf { it },
+    )
+    val mic = animateFloatAsState(if (recording || processing) 0f else 1f, label = "mic")
 
     Box(
         Modifier
             .align(Alignment.BottomEnd)
-            .padding(bottom = 62.dp)
+            .padding(bottom = 46.dp)
             .fillMaxWidth()
-            .height(104.dp),
+            .height(120.dp),
     ) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    val o = open()
-                    alpha = o
-                    scaleX = 0.5f + 0.5f * o
-                    scaleY = 0.7f + 0.3f * o
-                    transformOrigin = TransformOrigin(0.92f, 0.5f)
-                },
-        ) {
-            if (recording) {
-                DotMatrixVisualizer(
-                    level = { voice(time()) },
-                    accent = colors.accent,
-                    spineLength = 96.dp,
-                    spineThickness = 20.dp,
-                    modifier = Modifier.align(Alignment.CenterEnd).offset(x = 4.dp).size(236.dp, 104.dp),
-                )
-            }
-            Box(
-                Modifier
-                    .align(Alignment.CenterEnd)
-                    .offset(x = (-66).dp)
-                    .size(96.dp, 20.dp)
-                    .background(StripColor, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                DropText("0:" + seconds.toString().padStart(2, '0'), style = Drop.type.tiny, color = Color.White)
-            }
-            Box(
-                Modifier
-                    .align(Alignment.CenterEnd)
-                    .offset(x = (-168).dp)
-                    .size(56.dp)
-                    .background(StripColor, CloverShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                DropIcon(Icons.Rounded.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
-            }
-        }
-        // Mic, ✓ and star share one spot (center 32dp from the edge).
+        // Mic and sphere share one spot (center 32dp from the edge).
         Box(
             Modifier
                 .align(Alignment.CenterEnd)
                 .offset(x = (-4).dp)
                 .size(56.dp)
                 .graphicsLayer {
-                    val press = 1f - 0.12f * (pulse(time(), MIC_TAP) + pulse(time(), CONFIRM_TAP))
+                    val press = mic.value * (1f - 0.12f * pulse(time(), MIC_TAP))
                     scaleX = press
                     scaleY = press
-                },
-        ) {
-            MorphingButtonBody(
-                star = stage == DemoStage.PROCESSING,
-                color = colors.accent,
-                elevation = 3.dp,
-                modifier = Modifier.fillMaxSize(),
-            )
-            AnimatedContent(
-                targetState = when {
-                    recording -> 1
-                    stage == DemoStage.PROCESSING -> 2
-                    else -> 0
-                },
-                transitionSpec = { fadeIn(tween(160, delayMillis = 80)) togetherWith fadeOut(tween(80)) },
-                contentAlignment = Alignment.Center,
-                label = "demoIcon",
-            ) { icon ->
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    when (icon) {
-                        0 -> DropIcon(Icons.Rounded.Mic, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(26.dp))
-                        1 -> DropIcon(Icons.Rounded.Check, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(26.dp))
-                        else -> Unit // the button itself is the star
-                    }
                 }
-            }
+                .background(colors.accent, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { DropIcon(Icons.Rounded.Mic, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(26.dp)) }
+        if (recording || processing || !motion.atRest) {
+            WaterSphere(
+                motion,
+                colors.accent,
+                colors.danger,
+                radius = with(density) { 34.dp.toPx() },
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .offset(x = 20.dp)
+                    .size(104.dp)
+                    .graphicsLayer {
+                        val press = 1f - 0.12f * pulse(time(), CONFIRM_TAP)
+                        scaleX = press
+                        scaleY = press
+                    },
+            )
+        }
+        if (recording) {
+            DropText(
+                "0:" + seconds.toString().padStart(2, '0'),
+                style = Drop.type.tiny,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = (-8).dp)
+                    .width(48.dp)
+                    .background(TimerFill, CircleShape)
+                    .padding(vertical = 2.dp),
+            )
         }
         // Finger taps: a ring expanding from the button.
         val ring = colors.accent

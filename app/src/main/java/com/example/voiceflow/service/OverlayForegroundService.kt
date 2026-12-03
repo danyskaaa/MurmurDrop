@@ -31,6 +31,7 @@ import com.example.voiceflow.R
 import com.example.voiceflow.appContainer
 import com.example.voiceflow.domain.audio.AdaptiveLevelMeter
 import com.example.voiceflow.domain.audio.AudioLevel
+import com.example.voiceflow.domain.audio.SilenceDetector
 import com.example.voiceflow.domain.model.ApiError
 import com.example.voiceflow.domain.model.AppSettings
 import com.example.voiceflow.domain.model.OverlayState
@@ -44,6 +45,7 @@ import com.example.voiceflow.ui.overlay.OverlayBubble
 import com.example.voiceflow.ui.overlay.OverlayPresentation
 import com.example.voiceflow.ui.overlay.OverlayWindow
 import com.example.voiceflow.ui.overlay.OverlayWindowSize
+import com.example.voiceflow.ui.overlay.RecordingGestures
 import com.example.voiceflow.util.Permissions
 import com.example.voiceflow.util.copyToClipboard
 import java.io.File
@@ -93,6 +95,12 @@ class OverlayForegroundService : LifecycleService(), SavedStateRegistryOwner {
     private val levelSamples = ArrayList<LoudSpeech.Sample>()
     private var recordingStartedAt = 0L
 
+    /** The finger that started this recording is still down: it decides when to stop, not silence. */
+    private var holding = false
+
+    /** 0..1: how much of the silence before the automatic confirm is used up (its last part only). */
+    private val silence = MutableStateFlow(0f)
+
     private var levelJob: Job? = null
     private var processingJob: Job? = null
     private var resetJob: Job? = null
@@ -118,9 +126,13 @@ class OverlayForegroundService : LifecycleService(), SavedStateRegistryOwner {
             }
         }.stateIn(lifecycleScope, SharingStarted.Eagerly, OverlayPresentation.FULL)
         windowSize = state.map { s ->
-            // Only two sizes: the dot <-> mic morph never resizes the window (no horizontal jitter);
-            // the window grows only for recording, the spinner and messages.
-            if (s != OverlayState.Idle) OverlayWindowSize.EXPANDED else OverlayWindowSize.COMPACT
+            // The dot <-> mic morph never resizes the window (no jitter); it grows only for
+            // recording, processing and messages.
+            when (s) {
+                OverlayState.Idle -> OverlayWindowSize.COMPACT
+                is OverlayState.Recording, OverlayState.Processing -> OverlayWindowSize.RECORDING
+                is OverlayState.Error, is OverlayState.Done -> OverlayWindowSize.MESSAGE
+            }
         }.stateIn(lifecycleScope, SharingStarted.Eagerly, OverlayWindowSize.COMPACT)
         lifecycleScope.launch {
             presentation.collect {
@@ -185,7 +197,8 @@ class OverlayForegroundService : LifecycleService(), SavedStateRegistryOwner {
                 onPositionSaved = { pos ->
                     container.applicationScope.launch { container.appPreferences.setOverlayPosition(pos) }
                 },
-            ) { dockedRight, dragging ->
+                recording = gestures,
+            ) { dockedRight, touch ->
                 val currentState by state.collectAsState()
                 val currentPresentation by presentation.collectAsState()
                 val currentLevel by level.collectAsState()
@@ -197,7 +210,8 @@ class OverlayForegroundService : LifecycleService(), SavedStateRegistryOwner {
                         level = currentLevel,
                         accent = currentSettings.accentColor?.let { Color(it) } ?: Drop.colors.accent,
                         dockedRight = dockedRight,
-                        dragging = dragging,
+                        silence = { silence.value },
+                        touch = touch,
                         onMicClick = ::onMicClick,
                         onConfirmClick = ::stopRecording,
                         onCancelClick = ::cancelRecording,
@@ -218,6 +232,30 @@ class OverlayForegroundService : LifecycleService(), SavedStateRegistryOwner {
     }
 
     // --- Recording flow ---
+
+    private val gestures = object : RecordingGestures {
+        override val isRecording get() = state.value is OverlayState.Recording
+        override val canHold get() = state.value == OverlayState.Idle
+
+        override fun onHoldStart(): Boolean {
+            startRecording()
+            holding = isRecording
+            return holding
+        }
+
+        override fun onHoldEnd(aborted: Boolean) {
+            if (!holding) return
+            holding = false
+            // Let go before there is anything to transcribe, or interrupted by the system: carry on
+            // as if it had been a tap.
+            if (aborted || SystemClock.elapsedRealtime() - recordingStartedAt < MIN_HOLD_MS) return
+            stopRecording()
+        }
+
+        override fun onThrownAway() {
+            cancelRecording()
+        }
+    }
 
     private fun onMicClick() {
         when (state.value) {
@@ -242,9 +280,13 @@ class OverlayForegroundService : LifecycleService(), SavedStateRegistryOwner {
         }
         recordingStartedAt = SystemClock.elapsedRealtime()
         levelSamples.clear()
+        holding = false
+        silence.value = 0f
+        overlay?.sphereTouch?.reset()
         overlay?.performHaptic()
         state.value = OverlayState.Recording(recordingStartedAt)
         val meter = AdaptiveLevelMeter()
+        val detector = SilenceDetector()
         levelJob = lifecycleScope.launch {
             while (isActive) {
                 // One read per poll (it resets the peak); two scales from it:
@@ -254,14 +296,38 @@ class OverlayForegroundService : LifecycleService(), SavedStateRegistryOwner {
                 // getMaxAmplitude() is the peak since the previous poll: stamp mid-interval.
                 val t = SystemClock.elapsedRealtime() - recordingStartedAt - LEVEL_POLL_MS / 2
                 levelSamples += LoudSpeech.Sample(t.coerceAtLeast(0), lv)
+                if (checkSilence(detector, amplitude)) break
                 delay(LEVEL_POLL_MS)
             }
         }
     }
 
+    /**
+     * After [SILENCE_MS] without a voice the recording confirms itself (not while a finger is on
+     * it). If nothing was said at all there is nothing to transcribe, so it ends without a request.
+     * Returns true when the recording is over.
+     */
+    private fun checkSilence(detector: SilenceDetector, amplitude: Int): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        detector.update(amplitude, now)
+        if (holding || overlay?.sphereTouch?.held == true) detector.touch(now)
+        val silent = detector.silentFor(now)
+        silence.value = ((silent - (SILENCE_MS - SILENCE_WARNING_MS)) / SILENCE_WARNING_MS.toFloat()).coerceIn(0f, 1f)
+        if (silent < SILENCE_MS) return false
+        if (detector.heardSpeech) {
+            stopRecording()
+        } else {
+            cancelRecording()
+            showError("No speech detected")
+        }
+        return true
+    }
+
     private fun stopRecording() {
         if (!recorder.isRecording) return
         levelJob?.cancel()
+        holding = false
+        silence.value = 0f
         level.value = 0f
         overlay?.performHaptic()
         val file = recorder.stop()
@@ -276,9 +342,11 @@ class OverlayForegroundService : LifecycleService(), SavedStateRegistryOwner {
     }
 
     private fun cancelRecording() {
-        // A late tap on the collapsing ✕ must not reset a dictation that is already processing.
+        // A late gesture must not reset a dictation that is already processing.
         if (state.value !is OverlayState.Recording) return
         levelJob?.cancel()
+        holding = false
+        silence.value = 0f
         level.value = 0f
         recorder.cancel()
         state.value = OverlayState.Idle
@@ -412,6 +480,13 @@ class OverlayForegroundService : LifecycleService(), SavedStateRegistryOwner {
         private const val NOTIFICATION_ID = 1
         private const val ACTION_STOP = "com.example.voiceflow.action.STOP_OVERLAY"
         private const val LEVEL_POLL_MS = 30L
+        private const val SILENCE_MS = 5_000L
+
+        /** The rim closes during this last part of the silence. */
+        private const val SILENCE_WARNING_MS = 2_500L
+
+        /** A hold shorter than this (the recorder's minimum) becomes tap-to-record. */
+        private const val MIN_HOLD_MS = 550L
         private const val ERROR_DISPLAY_MS = 3_000L
         private const val LONG_MESSAGE_MS = 5_000L
         private const val DONE_DISPLAY_MS = 1_500L

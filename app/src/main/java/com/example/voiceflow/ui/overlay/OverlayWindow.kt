@@ -29,13 +29,31 @@ import com.example.voiceflow.domain.model.OverlayPosition
  * or re-expressed coordinates (the content mirrors itself instead). The outer half of a large
  * window simply hangs off the screen past the docked edge.
  *
- * Only two sizes, so the window is resized as rarely as possible: the dot <-> mic morph (which
- * happens on every focus change) happens inside the same COMPACT window, and EXPANDED is entered
- * once per dictation (before anything moves) and left once the collapse has come to rest.
+ * Resized as rarely as possible: the dot <-> mic morph (which happens on every focus change) stays
+ * inside the COMPACT window; RECORDING is entered once per dictation, before anything moves, and is
+ * tall enough for the sphere to be pulled and dropped *inside* it, so the window itself stands still.
  */
 enum class OverlayWindowSize(val widthDp: Int, val heightDp: Int) {
     COMPACT(76, 76), // dot (18dp) or mic button (56dp); 38dp each side = exactly the dock inset
-    EXPANDED(432, 140), // 216dp each side: ✕ ends 192dp inward (+24dp for its bounce), messages (≤188dp)
+    RECORDING(116, 320), // the sphere (68dp), its timer, and the way down when it is thrown away
+    MESSAGE(432, 140), // messages (≤188dp inward)
+}
+
+/** What the window's gestures do to a recording. */
+interface RecordingGestures {
+    val isRecording: Boolean
+
+    /** Whether holding the bubble may start a recording now. */
+    val canHold: Boolean
+
+    /** Returns whether recording started. */
+    fun onHoldStart(): Boolean
+
+    /** The holding finger let go (not [aborted]), or the system took the gesture away. */
+    fun onHoldEnd(aborted: Boolean)
+
+    /** The sphere was pulled or thrown down. */
+    fun onThrownAway()
 }
 
 /** Distance from the docked screen edge to the circle's center (shared with [OverlayBubble]). */
@@ -59,7 +77,8 @@ class OverlayWindow<T>(
     private val context: Context,
     private val owner: T,
     private val onPositionSaved: (OverlayPosition) -> Unit,
-    private val content: @Composable (dockedRight: Boolean, dragging: Boolean) -> Unit,
+    private val recording: RecordingGestures,
+    private val content: @Composable (dockedRight: Boolean, touch: SphereTouch) -> Unit,
 ) where T : LifecycleOwner, T : SavedStateRegistryOwner {
 
     private val windowManager = context.getSystemService(WindowManager::class.java)
@@ -119,8 +138,8 @@ class OverlayWindow<T>(
     /** Read by the Compose content to align itself to the docked edge. */
     private val dockedRightState = mutableStateOf(true)
 
-    /** True while the user drags the overlay (recording keeps running; the content morphs). */
-    private val draggingState = mutableStateOf(false)
+    /** The finger on the sphere (also while holding to record). */
+    val sphereTouch = SphereTouch()
     private var dockedRight: Boolean
         get() = dockedRightState.value
         set(value) {
@@ -148,7 +167,7 @@ class OverlayWindow<T>(
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 CompositionLocalProvider(LocalHitRegions provides hitRegions) {
-                    content(dockedRightState.value, draggingState.value)
+                    content(dockedRightState.value, sphereTouch)
                 }
             }
         }
@@ -168,7 +187,7 @@ class OverlayWindow<T>(
     fun hide() {
         physics.stop()
         physics.mode = Mode.IDLE
-        draggingState.value = false
+        sphereTouch.reset()
         pendingShrink?.let(handler::removeCallbacks)
         pendingShrink = null
         root?.let { view ->
@@ -178,7 +197,7 @@ class OverlayWindow<T>(
     }
 
     /**
-     * Grows right away so the content can expand inside an already-large window; shrinks after
+     * Grows right away so the content can expand inside an already-large window; goes idle after
      * [SHRINK_DELAY_MS] so the collapse animation finishes before the window gets smaller.
      */
     fun setSize(target: OverlayWindowSize) {
@@ -187,7 +206,8 @@ class OverlayWindow<T>(
         // Expand from where the overlay really is: pick up a screen change made while it sat idle.
         onScreenChanged()
         if (target == size) return
-        if (target.ordinal > size.ordinal || root == null) {
+        // Only the way back to the idle bubble waits for an animation to finish.
+        if (target != OverlayWindowSize.COMPACT || root == null) {
             applySize(target)
             updateLayout()
         } else {
@@ -240,8 +260,26 @@ class OverlayWindow<T>(
         /** Where the finger has carried the circle (unconstrained). */
         private var fingerX = 0f
         private var fingerY = 0f
+        private var gesture = Gesture.NONE
+
+        override val canHold get() = recording.canHold && physics.mode == Mode.IDLE
+
+        override fun onHoldStart() {
+            gesture = Gesture.NONE
+            if (!recording.onHoldStart()) return
+            gesture = Gesture.HOLD
+            sphereTouch.held = true
+        }
 
         override fun onDragStart() {
+            if (recording.isRecording) {
+                // The sphere moves inside the standing window.
+                gesture = Gesture.SPHERE
+                sphereTouch.reset()
+                sphereTouch.held = true
+                return
+            }
+            gesture = Gesture.MOVE
             // Grab the window where it is, keeping any velocity it still has from a settle.
             physics.syncFromParams()
             physics.mode = Mode.FOLLOW
@@ -249,11 +287,22 @@ class OverlayWindow<T>(
             fingerY = physics.y
             physics.targetX = physics.x
             physics.targetY = physics.y
-            draggingState.value = true
             root?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         }
 
         override fun onDrag(dx: Float, dy: Float) {
+            if (gesture == Gesture.NONE) return
+            if (gesture != Gesture.MOVE) {
+                if (!recording.isRecording) return
+                sphereTouch.dx += dx
+                sphereTouch.dy += dy
+                val armed = sphereTouch.dy > dp(CANCEL_PULL_DP) && sphereTouch.dy > kotlin.math.abs(sphereTouch.dx)
+                if (armed != sphereTouch.armed) {
+                    sphereTouch.armed = armed
+                    performHaptic()
+                }
+                return
+            }
             // The finger moves the target; the window chases it on a spring (elastic lag).
             // Free until the circle's center reaches a screen edge, then rubber-bands a little.
             val screen = screenBounds()
@@ -264,8 +313,26 @@ class OverlayWindow<T>(
             physics.start()
         }
 
-        override fun onDragEnd() {
-            draggingState.value = false
+        override fun onDragEnd(vx: Float, vy: Float, aborted: Boolean) {
+            val ended = gesture
+            gesture = Gesture.NONE
+            if (ended == Gesture.NONE) return
+            if (ended != Gesture.MOVE) {
+                val touch = sphereTouch
+                val thrown = vy > dp(FLING_DP_S) && vy > kotlin.math.abs(vx) && touch.dy > dp(FLING_MIN_DP)
+                val cancel = !aborted && recording.isRecording && (touch.armed || thrown)
+                touch.held = false
+                touch.armed = false
+                if (cancel) {
+                    touch.throwSpeed = vy.coerceAtLeast(0f)
+                    touch.dropped = true
+                    performHaptic()
+                    recording.onThrownAway()
+                } else if (ended == Gesture.HOLD) {
+                    recording.onHoldEnd(aborted)
+                }
+                return
+            }
             val screen = screenBounds()
             // Inertia: a flick carries the settle point a little further, which also picks the side.
             val flungX = physics.targetX + physics.vx * FLING_PROJECTION_S
@@ -279,6 +346,9 @@ class OverlayWindow<T>(
             physics.start()
         }
     }
+
+    /** What the current finger is doing. */
+    private enum class Gesture { NONE, MOVE, SPHERE, HOLD }
 
     private enum class Mode { IDLE, FOLLOW, SNAP }
 
@@ -419,9 +489,9 @@ class OverlayWindow<T>(
         }
     }
 
-    /** Clamped for the largest size, so expanding never has to move the circle vertically. */
+    /** Keeps the sphere, its timer and messages on the screen, so expanding never moves the circle. */
     private fun clampCenter(center: Int, screen: Rect): Int {
-        val half = dp(OverlayWindowSize.EXPANDED.heightDp) / 2
+        val half = dp(OverlayWindowSize.MESSAGE.heightDp) / 2
         val min = half + verticalMargin
         val max = screen.height() - half - verticalMargin
         return if (min >= max) screen.height() / 2 else center.coerceIn(min, max)
@@ -461,6 +531,11 @@ class OverlayWindow<T>(
     private fun dp(value: Int) = Math.round(value * density)
 
     private companion object {
+        /** Pulled this far down, letting go cancels; a throw needs less way but speed. */
+        const val CANCEL_PULL_DP = 64
+        const val FLING_DP_S = 700
+        const val FLING_MIN_DP = 14
+
         /** Longer than the collapse springs in OverlayBubble. */
         const val SHRINK_DELAY_MS = 850L
 

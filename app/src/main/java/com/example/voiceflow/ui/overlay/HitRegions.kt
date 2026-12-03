@@ -10,7 +10,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 
 /**
- * The overlay's real touch targets (circle, ✕, message pill, particle field while recording), in window pixels. The window root
+ * The overlay's real touch targets (circle, sphere, message pill), in window pixels. The window root
  * only accepts a gesture that starts on one of them (plus [slopPx]); a touch on the transparent
  * rest of the window neither taps nor drags anything.
  */

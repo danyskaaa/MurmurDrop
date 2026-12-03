@@ -93,7 +93,7 @@ fun UsageCard(history: UsageHistory, modifier: Modifier = Modifier) {
                     text = if (period == UsagePeriod.THIS_WEEK && history.days.isNotEmpty()) {
                         "No dictation in the last 7 days."
                     } else {
-                        "Finish a dictation with ✓ to start counting. Stats stay on this phone."
+                        "Finish a dictation to start counting. Stats stay on this phone."
                     },
                     style = Drop.type.note,
                     color = Drop.colors.inkSoft,
