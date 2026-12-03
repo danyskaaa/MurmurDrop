@@ -5,17 +5,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -50,7 +39,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -70,11 +58,13 @@ import com.example.voiceflow.domain.model.LlmProvider
 import com.example.voiceflow.service.OverlayForegroundService
 import com.example.voiceflow.service.TextInjectionAccessibilityService
 import com.example.voiceflow.ui.drop.Drop
+import com.example.voiceflow.ui.drop.LiquidIcon
+import com.example.voiceflow.ui.drop.LiquidMorph
+import com.example.voiceflow.ui.drop.LiquidPane
+import com.example.voiceflow.ui.drop.LiquidReveal
 import com.example.voiceflow.ui.drop.DropButton
 import com.example.voiceflow.ui.drop.DropButtonKind
 import com.example.voiceflow.ui.drop.DropCard
-import com.example.voiceflow.ui.drop.DropEnter
-import com.example.voiceflow.ui.drop.DropExit
 import com.example.voiceflow.ui.drop.DropField
 import com.example.voiceflow.ui.drop.DropIcon
 import com.example.voiceflow.ui.drop.DropIconButton
@@ -131,6 +121,7 @@ internal fun PermissionsStep(state: SettingsUiState, onRefresh: () -> Unit) {
         "Allow three things",
         "Your audio goes only to Groq, and the transcript to the AI provider you choose for cleanup. No analytics.",
     )
+    Column {
     SettingsGroup {
         item {
             PermissionItem(Icons.Outlined.Mic, "Microphone", "Records only between tapping the mic and ✓ or ✕.", permissions.microphone) {
@@ -163,8 +154,8 @@ internal fun PermissionsStep(state: SettingsUiState, onRefresh: () -> Unit) {
             ) { context.startActivitySafely(Permissions.accessibilitySettingsIntent()) }
         }
     }
-    AnimatedVisibility(visible = !permissions.accessibility, enter = DropEnter, exit = DropExit) {
-        Column(Modifier.padding(horizontal = 4.dp)) {
+    LiquidReveal(!permissions.accessibility) {
+        Column(Modifier.padding(start = 4.dp, top = 14.dp, end = 4.dp)) {
             DropText(
                 "In Accessibility, choose “MurmurDrop text input” and turn it on." +
                     if (Permissions.notificationsRequired) " If it's greyed out, open App info → ⋮ → Allow restricted settings." else "",
@@ -175,6 +166,7 @@ internal fun PermissionsStep(state: SettingsUiState, onRefresh: () -> Unit) {
                 DropButton("Open App info", onClick = { context.startActivitySafely(Permissions.appDetailsIntent(context)) }, kind = DropButtonKind.Quiet)
             }
         }
+    }
     }
 }
 
@@ -193,16 +185,7 @@ private fun PermissionItem(icon: ImageVector, title: String, why: String, grante
             DropText(why, style = Drop.type.note, color = Drop.colors.inkSoft)
         }
         Spacer(Modifier.width(12.dp))
-        AnimatedContent(
-            targetState = granted,
-            transitionSpec = {
-                val pop = spring<Float>(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
-                (fadeIn() + scaleIn(pop, initialScale = 0.4f)) togetherWith (fadeOut(tween(90)) + scaleOut(tween(90))) using
-                    SizeTransform(clip = false) // lets the ripple spread
-            },
-            contentAlignment = Alignment.Center,
-            label = "granted",
-        ) { ok -> if (ok) GreenCheck("$title allowed") else DropButton("Allow", onClick = onAllow, kind = DropButtonKind.Soft) }
+        LiquidMorph(granted) { ok -> if (ok) GreenCheck("$title allowed") else DropButton("Allow", onClick = onAllow, kind = DropButtonKind.Soft) }
     }
 }
 
@@ -225,7 +208,6 @@ private fun guideFor(provider: LlmProvider) = when (provider) {
 @Composable
 internal fun ApiKeyStep(state: SettingsUiState, viewModel: SettingsViewModel) {
     var provider by rememberSaveable { mutableStateOf(LlmProvider.GROQ) }
-    val guide = guideFor(provider)
     val uriHandler = LocalUriHandler.current
 
     StepHeader(
@@ -238,8 +220,11 @@ internal fun ApiKeyStep(state: SettingsUiState, viewModel: SettingsViewModel) {
         onSelect = { provider = LlmProvider.entries[it] },
         modifier = Modifier.fillMaxWidth(),
     )
+    Column {
     DropCard {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        LiquidPane(LlmProvider.entries.indexOf(provider)) { shown -> Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            val shownProvider = LlmProvider.entries[shown]
+            val guide = guideFor(shownProvider)
             GuideLine(1, "Open the console", guide.console) {
                 DropButton(onClick = { runCatching { uriHandler.openUri(guide.url) } }, kind = DropButtonKind.Soft) {
                     DropText("Open", style = Drop.type.label)
@@ -249,19 +234,20 @@ internal fun ApiKeyStep(state: SettingsUiState, viewModel: SettingsViewModel) {
             }
             GuideLine(2, "Create an API key", guide.create)
             GuideLine(3, "Paste it below", "Stored encrypted on this phone")
-            when (provider) {
+            when (shownProvider) {
                 LlmProvider.GROQ -> KeyInput("Groq", state.groqKey, state.groqTest, viewModel::onGroqKeyChange, viewModel::testGroq)
                 LlmProvider.GEMINI -> KeyInput("Gemini", state.geminiKey, state.geminiTest, viewModel::onGeminiKeyChange, viewModel::testGemini)
             }
-        }
+        } }
     }
-    if (provider == LlmProvider.GEMINI) {
+    LiquidReveal(provider == LlmProvider.GEMINI) {
         DropText(
             "To clean up with Gemini, choose it later in Settings → Text cleanup. You still need a Groq key for speech.",
             style = Drop.type.note,
             color = Drop.colors.inkSoft,
-            modifier = Modifier.padding(horizontal = 4.dp),
+            modifier = Modifier.padding(start = 4.dp, top = 14.dp, end = 4.dp),
         )
+    }
     }
 }
 
@@ -307,7 +293,7 @@ private fun KeyInput(name: String, value: String, test: TestState, onChange: (St
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
         trailing = {
             DropIconButton(onClick = { visible = !visible }) {
-                DropIcon(
+                LiquidIcon(
                     if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
                     contentDescription = if (visible) "Hide key" else "Show key",
                 )
@@ -330,7 +316,7 @@ private fun KeyInput(name: String, value: String, test: TestState, onChange: (St
             DropText("Paste from clipboard", style = Drop.type.label)
         }
         DropButton(onClick = onTest, kind = DropButtonKind.Outline, enabled = value.isNotBlank() && test != TestState.Running) {
-            DropText(if (test == TestState.Running) "Testing…" else "Test", style = Drop.type.label)
+            LiquidMorph(test == TestState.Running) { DropText(if (it) "Testing…" else "Test", style = Drop.type.label) }
         }
     }
 }
@@ -357,17 +343,22 @@ internal fun ColumnScope.TryItStep(state: SettingsUiState, onGoTo: (Int) -> Unit
         onDispose { TextInjectionAccessibilityService.practiceFieldVisible = false }
     }
 
+    // Keeps its last text while it flows away.
+    val needed = remember { arrayOf(state.missingSteps) }
+    if (state.missingSteps.isNotEmpty()) needed[0] = state.missingSteps
+    Column {
     StepHeader("Try it right here", "Tap the field below, tap the floating mic, say a sentence, then tap ✓.")
-    AnimatedVisibility(visible = permissionMissing || keyMissing) {
-        DropCard(color = Drop.colors.mist, pool = Drop.colors.mist, ink = Drop.colors.onMist) {
+    LiquidReveal(permissionMissing || keyMissing) {
+        DropCard(Modifier.padding(top = 14.dp), color = Drop.colors.mist, pool = Drop.colors.mist, ink = Drop.colors.onMist) {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
-                DropText("Still needed: " + state.missingSteps.joinToString(", "), style = Drop.type.note)
+                DropText("Still needed: " + needed[0].joinToString(", "), style = Drop.type.note)
                 Row {
                     if (permissionMissing) DropButton("Permissions", onClick = { onGoTo(STEP_PERMISSIONS) }, kind = DropButtonKind.Quiet)
                     if (keyMissing) DropButton("API key", onClick = { onGoTo(STEP_KEY) }, kind = DropButtonKind.Quiet)
                 }
             }
         }
+    }
     }
     DropCard {
         Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -390,15 +381,18 @@ internal fun ColumnScope.TryItStep(state: SettingsUiState, onGoTo: (Int) -> Unit
                 )
             }
             Spacer(Modifier.width(12.dp))
-            if (running) {
-                GreenCheck("Floating mic is on")
-            } else {
-                DropButton("Turn on", onClick = { OverlayForegroundService.start(context) }, enabled = canStart)
+            LiquidMorph(running) { on ->
+                if (on) {
+                    GreenCheck("Floating mic is on")
+                } else {
+                    DropButton("Turn on", onClick = { OverlayForegroundService.start(context) }, enabled = canStart)
+                }
             }
         }
     }
     // The hint is a caption above the field, not a placeholder inside it.
     DropText("Your practice field", style = Drop.type.label, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+    Column {
     DropField(
         value = text,
         onValueChange = { text = it },
@@ -406,8 +400,8 @@ internal fun ColumnScope.TryItStep(state: SettingsUiState, onGoTo: (Int) -> Unit
         minLines = 3,
         maxLines = 6,
     )
-    AnimatedVisibility(visible = text.isNotBlank(), enter = DropEnter, exit = DropExit) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    LiquidReveal(text.isNotBlank()) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             DropIcon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Drop.colors.success)
             Spacer(Modifier.width(10.dp))
             DropText(
@@ -417,5 +411,6 @@ internal fun ColumnScope.TryItStep(state: SettingsUiState, onGoTo: (Int) -> Unit
             )
             DropButton("Clear", onClick = { text = "" }, kind = DropButtonKind.Quiet)
         }
+    }
     }
 }

@@ -1,7 +1,5 @@
 package com.example.voiceflow.ui.settings
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,14 +18,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -36,16 +31,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.voiceflow.ui.drop.Drop
+import com.example.voiceflow.ui.drop.DropChevron
+import com.example.voiceflow.ui.drop.LiquidReveal
 import com.example.voiceflow.ui.drop.DropCard
-import com.example.voiceflow.ui.drop.DropEnter
-import com.example.voiceflow.ui.drop.DropExit
 import com.example.voiceflow.ui.drop.DropIcon
 import com.example.voiceflow.ui.drop.DropMark
 import com.example.voiceflow.ui.drop.DropSwitch
 import com.example.voiceflow.ui.drop.DropText
 import com.example.voiceflow.ui.drop.DropTile
 import com.example.voiceflow.ui.drop.dropPress
-import com.example.voiceflow.ui.drop.settleSpring
 
 /*
  * Building blocks of the settings screen: drop cards holding rows, with inset hairlines between them.
@@ -189,7 +183,6 @@ fun ExpandableRow(
     trailingExtra: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val rotation by animateFloatAsState(if (expanded) 180f else 0f, settleSpring(), label = "chevron")
     Column(Modifier.fillMaxWidth()) {
         SettingsRow(
             icon = icon,
@@ -202,14 +195,9 @@ fun ExpandableRow(
                 trailingExtra()
                 Spacer(Modifier.width(8.dp))
             }
-            DropIcon(
-                Icons.Outlined.ExpandMore,
-                contentDescription = if (expanded) "Collapse" else "Expand",
-                tint = Drop.colors.inkSoft,
-                modifier = Modifier.rotate(rotation),
-            )
+            DropChevron(expanded, if (expanded) "Collapse" else "Expand")
         }
-        AnimatedVisibility(visible = expanded, enter = DropEnter, exit = DropExit) {
+        LiquidReveal(expanded) {
             Column(
                 Modifier.fillMaxWidth().padding(start = RowTextInset, end = RowPadding, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),

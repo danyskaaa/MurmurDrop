@@ -1,14 +1,14 @@
 package com.example.voiceflow.ui.onboarding
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -43,6 +43,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.voiceflow.ui.drop.Drop
+import com.example.voiceflow.ui.drop.LiquidMorph
 import com.example.voiceflow.ui.drop.DropButton
 import com.example.voiceflow.ui.drop.DropButtonKind
 import com.example.voiceflow.ui.drop.DropMark
@@ -146,7 +147,11 @@ fun OnboardingScreen(viewModel: SettingsViewModel, replay: Boolean, onDone: () -
         ) {
             PageDots(pager.currentPage, position)
             Spacer(Modifier.weight(1f))
-            AnimatedVisibility(visible = pager.currentPage > 0, enter = fadeIn(), exit = fadeOut()) {
+            AnimatedVisibility(
+                visible = pager.currentPage > 0,
+                enter = fadeIn(tween(160)) + scaleIn(spring(dampingRatio = 0.55f, stiffness = 340f), initialScale = 0.4f),
+                exit = fadeOut(tween(110)) + scaleOut(tween(130), targetScale = 0.4f),
+            ) {
                 DropButton("Back", onClick = { goTo(pager.currentPage - 1) }, kind = DropButtonKind.Quiet)
             }
             Spacer(Modifier.width(8.dp))
@@ -155,7 +160,7 @@ fun OnboardingScreen(viewModel: SettingsViewModel, replay: Boolean, onDone: () -
                 onClick = { if (last) onDone() else goTo(pager.currentPage + 1) },
                 modifier = Modifier.height(48.dp),
             ) {
-                AnimatedContent(last, transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(90)) }, label = "next") {
+                LiquidMorph(last) {
                     DropText(if (it) "Finish" else "Next", style = Drop.type.label)
                 }
             }

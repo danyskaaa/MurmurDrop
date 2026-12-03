@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import com.example.voiceflow.ui.drop.Drop
+import com.example.voiceflow.ui.drop.LiquidReveal
 import com.example.voiceflow.ui.drop.DropButton
 import com.example.voiceflow.ui.drop.DropButtonKind
 import com.example.voiceflow.ui.drop.DropIcon
@@ -97,19 +98,21 @@ fun PermissionsGroup(
                 PermissionRow(Icons.Outlined.AccessibilityNew, "Accessibility service", permissions.accessibility) {
                     context.startActivitySafely(Permissions.accessibilitySettingsIntent())
                 }
-                if (!permissions.accessibility && Permissions.notificationsRequired) {
-                    DropText(
-                        text = "Greyed out (\"Restricted setting\")? App info → ⋮ → Allow restricted settings.",
-                        style = Drop.type.small,
-                        color = Drop.colors.inkSoft,
-                        modifier = Modifier.padding(start = RowTextInset, end = RowPadding),
-                    )
-                    DropButton(
-                        "Open App info",
-                        onClick = { context.startActivitySafely(Permissions.appDetailsIntent(context)) },
-                        kind = DropButtonKind.Quiet,
-                        modifier = Modifier.padding(start = RowTextInset - 14.dp, bottom = 4.dp),
-                    )
+                LiquidReveal(!permissions.accessibility && Permissions.notificationsRequired) {
+                    Column {
+                        DropText(
+                            text = "Greyed out (\"Restricted setting\")? App info → ⋮ → Allow restricted settings.",
+                            style = Drop.type.small,
+                            color = Drop.colors.inkSoft,
+                            modifier = Modifier.padding(start = RowTextInset, end = RowPadding),
+                        )
+                        DropButton(
+                            "Open App info",
+                            onClick = { context.startActivitySafely(Permissions.appDetailsIntent(context)) },
+                            kind = DropButtonKind.Quiet,
+                            modifier = Modifier.padding(start = RowTextInset - 14.dp, bottom = 4.dp),
+                        )
+                    }
                 }
             }
         }

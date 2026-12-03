@@ -1,7 +1,5 @@
 package com.example.voiceflow.ui.drop
 
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -9,10 +7,6 @@ import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.interaction.FocusInteraction
 import androidx.compose.foundation.interaction.InteractionSource
@@ -47,12 +41,6 @@ import kotlinx.coroutines.launch
 
 /** The settle used by everything that lands, grows or is pressed. */
 fun <T> settleSpring(): SpringSpec<T> = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
-
-/** Content unfolding inside a card. The height never overshoots, so neighbors don't wobble. */
-val DropEnter: EnterTransition =
-    expandVertically(spring(dampingRatio = 1f, stiffness = 420f)) + fadeIn(tween(200, delayMillis = 60))
-val DropExit: ExitTransition =
-    shrinkVertically(spring(dampingRatio = 1f, stiffness = 600f)) + fadeOut(tween(110))
 
 /** Gives slightly under the finger and springs back. */
 fun Modifier.dropPress(source: InteractionSource, pressedScale: Float = 0.98f): Modifier = composed {

@@ -48,6 +48,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -55,6 +57,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -187,12 +190,24 @@ fun DropSwitch(checked: Boolean, enabled: Boolean = true) {
     val target = if (checked) 1f else 0f
     val start = animateFloatAsState(target, if (checked) slow else fast, label = "start")
     val end = animateFloatAsState(target, if (checked) fast else slow, label = "end")
-    val track by animateColorAsState(if (checked) c.accent else c.well, tween(220), label = "track")
+    val channel = remember { Path() }
     val edge by animateColorAsState(if (checked) c.accent else c.inkSoft.copy(alpha = 0.6f), tween(220), label = "edge")
     val thumb by animateColorAsState(if (checked) c.onAccent else c.inkSoft, tween(220), label = "thumb")
     Canvas(Modifier.size(54.dp, 32.dp).graphicsLayer { alpha = if (enabled) 1f else 0.4f }) {
         val r = size.height / 2f
-        drawRoundRect(track, cornerRadius = CornerRadius(r))
+        drawRoundRect(c.well, cornerRadius = CornerRadius(r))
+        // Water follows the drop in and drains behind it, with a bulging front.
+        val fill = end.value.coerceIn(0f, 1f)
+        if (fill > 0f) {
+            channel.rewind()
+            channel.addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r)))
+            val bulge = r * 0.8f * kotlin.math.sin(fill * kotlin.math.PI.toFloat())
+            val front = size.width * fill - bulge / 2f
+            clipPath(channel) {
+                drawRect(c.accent, size = Size(front.coerceAtLeast(0f), size.height))
+                if (bulge > 0.5f) drawOval(c.accent, Offset(front - bulge, 0f), Size(bulge * 2f, size.height))
+            }
+        }
         val line = 1.5.dp.toPx()
         drawRoundRect(
             edge,
@@ -206,10 +221,11 @@ fun DropSwitch(checked: Boolean, enabled: Boolean = true) {
         val travel = size.width - 2 * inset - d
         val left = inset + travel * start.value
         val right = inset + d + travel * end.value
+        val pulled = 0.28f * kotlin.math.abs(end.value - start.value).coerceAtMost(1f) // thinner while stretched
         drawRoundRect(
             thumb,
-            topLeft = Offset(minOf(left, right - d * 0.6f), inset),
-            size = Size((right - left).coerceAtLeast(d * 0.6f), d),
+            topLeft = Offset(minOf(left, right - d * 0.6f), inset + d * pulled / 2f),
+            size = Size((right - left).coerceAtLeast(d * 0.6f), d * (1f - pulled)),
             cornerRadius = CornerRadius(d / 2f),
         )
     }
@@ -219,8 +235,8 @@ fun DropSwitch(checked: Boolean, enabled: Boolean = true) {
 @Composable
 fun DropRadio(selected: Boolean) {
     val c = Drop.colors
-    val fill = animateFloatAsState(if (selected) 1f else 0f, settleSpring(), label = "fill")
-    Canvas(Modifier.size(22.dp)) {
+    val fill = animateFloatAsState(if (selected) 1f else 0f, spring(dampingRatio = 0.45f, stiffness = 300f), label = "fill")
+    Canvas(Modifier.size(22.dp).dropRipple(selected, c.accent)) {
         val ring = TeardropShape.createOutline(size, layoutDirection, this)
         drawOutline(ring, if (selected) c.accent else c.inkSoft, style = androidx.compose.ui.graphics.drawscope.Stroke(1.8.dp.toPx()))
         val s = size * (0.58f * fill.value.coerceAtLeast(0f))
@@ -236,9 +252,9 @@ fun DropRadio(selected: Boolean) {
 @Composable
 fun DropSwitcher(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val c = Drop.colors
-    // The leading edge runs ahead of the trailing one in whichever direction it moves.
-    val lead = animateFloatAsState(selected.toFloat(), spring(dampingRatio = 0.9f, stiffness = 520f), label = "lead")
-    val trail = animateFloatAsState(selected.toFloat(), spring(dampingRatio = 0.85f, stiffness = 240f), label = "trail")
+    val flow = rememberFlow(selected)
+    val landing = rememberLanding(selected)
+    val path = remember { Path() }
     Row(
         modifier
             .width(IntrinsicSize.Max)
@@ -247,12 +263,19 @@ fun DropSwitcher(options: List<String>, selected: Int, onSelect: (Int) -> Unit, 
             .padding(4.dp)
             .drawBehind {
                 val w = size.width / options.size
-                val from = minOf(lead.value, trail.value)
-                val to = maxOf(lead.value, trail.value) + 1f
-                val blob = Size((to - from) * w, size.height)
-                translate(left = from * w) {
-                    drawOutline(DropPillShape.createOutline(blob, layoutDirection, this), waterBrush(c.accent))
-                }
+                drawLanding(landing.value, Offset((selected + 0.5f) * w, size.height / 2f), w, c.accent)
+                // Overshoot is stopped by the channel's ends: the blob squashes against them.
+                path.setFlowBlob(
+                    Rect((flow.from * w).coerceAtLeast(0f), 0f, ((flow.to + 1f) * w).coerceAtMost(size.width), size.height),
+                    vertical = false,
+                    radius = size.height * 0.5f,
+                    tip = size.height * 0.26f,
+                    stretch = flow.stretch,
+                    waist = size.height * 0.26f,
+                    ripple = 2.5.dp.toPx(),
+                    phase = (flow.from + flow.to) * 4f,
+                )
+                drawPath(path, waterBrush(c.accent))
             }
             .selectableGroup(),
     ) {
@@ -272,13 +295,13 @@ fun DropSwitcher(options: List<String>, selected: Int, onSelect: (Int) -> Unit, 
 }
 
 @Composable
-fun DropChip(text: String) {
+fun DropChip(text: String, modifier: Modifier = Modifier) {
     val c = Drop.colors
     DropText(
         text,
         style = Drop.type.small,
         color = c.onWash,
-        modifier = Modifier.background(c.wash, DropPillShape).padding(horizontal = 12.dp, vertical = 6.dp),
+        modifier = modifier.background(c.wash, DropPillShape).padding(horizontal = 12.dp, vertical = 6.dp),
     )
 }
 

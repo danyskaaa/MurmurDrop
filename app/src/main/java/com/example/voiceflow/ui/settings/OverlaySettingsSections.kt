@@ -1,8 +1,16 @@
 package com.example.voiceflow.ui.settings
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.example.voiceflow.ui.drop.dropPress
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,8 +46,9 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.example.voiceflow.ui.drop.Drop
-import com.example.voiceflow.ui.drop.DropEnter
-import com.example.voiceflow.ui.drop.DropExit
+import com.example.voiceflow.ui.drop.dropRipple
+import com.example.voiceflow.ui.drop.LiquidMorph
+import com.example.voiceflow.ui.drop.LiquidReveal
 import com.example.voiceflow.ui.drop.DropIcon
 import com.example.voiceflow.ui.drop.DropSlider
 import com.example.voiceflow.ui.drop.DropText
@@ -69,6 +78,8 @@ internal fun OverlayGroup(selected: Int?, onSelect: (Int?) -> Unit) {
     val selectedName = AccentPresets.firstOrNull { it.second == selected }?.first ?: "Custom"
     val accent = selected?.let { Color(it) } ?: themeColor
 
+    val shownAccent by animateColorAsState(accent, tween(320), label = "accent")
+
     SettingsGroup(title = "Overlay & visualizer") {
         item {
             SettingsRow(
@@ -85,9 +96,9 @@ internal fun OverlayGroup(selected: Int?, onSelect: (Int?) -> Unit) {
                 subtitle = "$selectedName · mic button and visualizer",
                 expanded = expanded,
                 onExpandedChange = { expanded = it },
-                trailingExtra = { Box(Modifier.size(22.dp).background(accent, TeardropShape)) },
+                trailingExtra = { Box(Modifier.size(22.dp).background(shownAccent, TeardropShape)) },
             ) {
-                DotPreview(accent, Modifier.fillMaxWidth().height(32.dp))
+                DotPreview(shownAccent, Modifier.fillMaxWidth().height(32.dp))
                 Spacer(Modifier.height(4.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -97,25 +108,34 @@ internal fun OverlayGroup(selected: Int?, onSelect: (Int?) -> Unit) {
                         val color = argb?.let { Color(it) } ?: themeColor
                         val isSelected = argb == selected
                         // The chosen color settles from a circle into a drop.
-                        val corner by animateIntAsState(if (isSelected) 20 else 50, tween(220), label = "swatch")
-                        val shape = RoundedCornerShape(50, corner, 50, 50)
+                        val corner by animateIntAsState(if (isSelected) 20 else 50, spring(dampingRatio = 0.42f, stiffness = 260f), label = "swatch")
+                        val rim by animateDpAsState(if (isSelected) 3.dp else 0.dp, tween(220), label = "rim")
+                        val press = remember { MutableInteractionSource() }
+                        val shape = RoundedCornerShape(50, corner.coerceIn(0, 50), 50, 50)
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
+                                .dropRipple(isSelected, color)
+                                .dropPress(press, pressedScale = 0.9f)
                                 .clip(shape)
                                 .background(color)
                                 .border(
-                                    width = if (isSelected) 3.dp else 0.dp,
-                                    color = if (isSelected) Drop.colors.ink else Color.Transparent,
+                                    width = rim,
+                                    color = if (rim > 0.dp) Drop.colors.ink else Color.Transparent,
                                     shape = shape,
                                 )
-                                .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(argb) }),
+                                .semantics { contentDescription = name }
+                                .selectable(isSelected, press, LocalIndication.current, role = Role.RadioButton, onClick = { onSelect(argb) }),
                             contentAlignment = Alignment.Center,
                         ) {
                             val tint = if (color.luminance() > 0.55f) Color.Black else Color.White
-                            when {
-                                isSelected -> DropIcon(Icons.Rounded.Check, contentDescription = "$name (selected)", tint = tint)
-                                argb == null -> DropIcon(Icons.Outlined.Palette, contentDescription = name, tint = tint, modifier = Modifier.size(18.dp))
+                            LiquidMorph(isSelected) { chosen ->
+                                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                                    when {
+                                        chosen -> DropIcon(Icons.Rounded.Check, contentDescription = null, tint = tint)
+                                        argb == null -> DropIcon(Icons.Outlined.Palette, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+                                    }
+                                }
                             }
                         }
                     }
@@ -165,7 +185,7 @@ internal fun LoudCapsRows(
         checked = enabled,
         onCheckedChange = onEnabledChange,
     )
-    AnimatedVisibility(visible = enabled, enter = DropEnter, exit = DropExit) {
+    LiquidReveal(enabled) {
         Column(Modifier.fillMaxWidth().padding(start = RowTextInset, end = RowPadding, bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 DropText("Sensitivity", style = Drop.type.label, modifier = Modifier.weight(1f))

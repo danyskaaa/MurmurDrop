@@ -2,11 +2,8 @@
 
 package com.example.voiceflow.ui.settings
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,7 +25,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -39,7 +35,6 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.School
@@ -49,13 +44,14 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -75,12 +71,16 @@ import com.example.voiceflow.domain.model.SttModel
 import com.example.voiceflow.domain.model.parseVocabulary
 import com.example.voiceflow.service.OverlayForegroundService
 import com.example.voiceflow.ui.drop.Drop
+import com.example.voiceflow.ui.drop.DropChevron
+import com.example.voiceflow.ui.drop.LiquidIcon
+import com.example.voiceflow.ui.drop.LiquidMorph
+import com.example.voiceflow.ui.drop.LiquidOptions
+import com.example.voiceflow.ui.drop.LiquidPane
+import com.example.voiceflow.ui.drop.LiquidReveal
 import com.example.voiceflow.ui.drop.DropButton
 import com.example.voiceflow.ui.drop.DropButtonKind
 import com.example.voiceflow.ui.drop.DropCard
 import com.example.voiceflow.ui.drop.DropChip
-import com.example.voiceflow.ui.drop.DropEnter
-import com.example.voiceflow.ui.drop.DropExit
 import com.example.voiceflow.ui.drop.DropField
 import com.example.voiceflow.ui.drop.DropIcon
 import com.example.voiceflow.ui.drop.DropIconButton
@@ -97,8 +97,9 @@ import com.example.voiceflow.ui.drop.ambientWater
 import com.example.voiceflow.ui.drop.dropIn
 import com.example.voiceflow.ui.drop.dropPage
 import com.example.voiceflow.ui.drop.dropPress
-import com.example.voiceflow.ui.drop.settleSpring
 import com.example.voiceflow.util.findActivity
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
@@ -142,14 +143,21 @@ fun SettingsScreen(
             Header(onClose = { context.findActivity()?.finish() })
 
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                HeroCard(
-                    running = overlayRunning,
-                    canStart = canStart,
-                    missingSteps = state.missingSteps,
-                    onToggle = toggleService,
-                    modifier = Modifier.dropIn(0),
-                )
-                if (state.missingSteps.isNotEmpty()) SetupNotice(state.missingSteps)
+                Column {
+                    HeroCard(
+                        running = overlayRunning,
+                        canStart = canStart,
+                        missingSteps = state.missingSteps,
+                        onToggle = toggleService,
+                        modifier = Modifier.dropIn(0),
+                    )
+                    // Keeps its last text while it flows away.
+                    val notice = remember { arrayOf(state.missingSteps) }
+                    if (state.missingSteps.isNotEmpty()) notice[0] = state.missingSteps
+                    LiquidReveal(state.missingSteps.isNotEmpty()) {
+                        Box(Modifier.padding(top = 14.dp)) { SetupNotice(notice[0]) }
+                    }
+                }
                 UsageCard(usage, Modifier.dropIn(1))
 
                 PermissionsGroup(
@@ -366,7 +374,7 @@ private fun ApiKeyRow(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
             trailing = {
                 DropIconButton(onClick = { visible = !visible }) {
-                    DropIcon(
+                    LiquidIcon(
                         icon = if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
                         contentDescription = if (visible) "Hide key" else "Show key",
                     )
@@ -381,11 +389,15 @@ private fun ApiKeyRow(
             }
             Spacer(Modifier.weight(1f))
             DropButton(onClick = onTest, kind = DropButtonKind.Soft, enabled = testState != TestState.Running && value.isNotBlank()) {
-                if (testState == TestState.Running) {
-                    DropSpinner(16.dp, Drop.colors.accent)
-                    Spacer(Modifier.width(8.dp))
+                LiquidMorph(testState == TestState.Running) { running ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (running) {
+                            DropSpinner(16.dp, Drop.colors.accent)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        DropText("Test", style = Drop.type.label)
+                    }
                 }
-                DropText("Test", style = Drop.type.label)
             }
         }
     }
@@ -407,7 +419,9 @@ private fun TranscriptionRow(sttModel: SttModel, onSelected: (SttModel) -> Unit)
             onSelect = { onSelected(SttModel.entries[it]) },
             modifier = Modifier.fillMaxWidth(),
         )
-        DropText(sttModel.description, style = Drop.type.small, color = Drop.colors.inkSoft)
+        LiquidPane(SttModel.entries.indexOf(sttModel)) {
+            DropText(SttModel.entries[it].description, style = Drop.type.small, color = Drop.colors.inkSoft)
+        }
     }
 }
 
@@ -462,8 +476,8 @@ private fun ModelDropdownField(
     onValueChange: (String) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val rotation by animateFloatAsState(if (expanded) 180f else 0f, settleSpring(), label = "models")
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val scope = rememberCoroutineScope()
+    Column {
         DropField(
             value = value,
             onValueChange = onValueChange,
@@ -474,34 +488,37 @@ private fun ModelDropdownField(
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
             trailing = {
                 DropIconButton(onClick = { expanded = !expanded }) {
-                    DropIcon(
-                        Icons.Outlined.ExpandMore,
-                        contentDescription = if (expanded) "Hide models" else "Show models",
-                        modifier = Modifier.rotate(rotation),
-                    )
+                    DropChevron(expanded, if (expanded) "Hide models" else "Show models", color = Drop.colors.ink)
                 }
             },
         )
-        AnimatedVisibility(visible = expanded, enter = DropEnter, exit = DropExit) {
-            Column(
-                Modifier
+        LiquidReveal(expanded) {
+            LiquidOptions(
+                selected = suggestions.indexOf(value),
+                modifier = Modifier
+                    .padding(top = 8.dp)
                     .fillMaxWidth()
                     .heightIn(max = 260.dp)
                     .clip(FieldShape)
                     .background(Drop.colors.well)
                     .verticalScroll(rememberScrollState()),
             ) {
-                suggestions.forEach { option ->
+                suggestions.forEachIndexed { i, option ->
                     DropText(
                         option,
                         style = Drop.type.note,
                         fontWeight = if (option == value) FontWeight.SemiBold else null,
-                        color = if (option == value) Drop.colors.accent else Drop.colors.ink,
+                        color = if (option == value) Drop.colors.onWash else Drop.colors.ink,
                         modifier = Modifier
+                            .option(i)
                             .fillMaxWidth()
-                            .clickable {
+                            .clip(FieldShape)
+                            .selectable(selected = option == value, role = Role.RadioButton) {
                                 onValueChange(option)
-                                expanded = false
+                                scope.launch {
+                                    delay(260) // let the pool reach it
+                                    expanded = false
+                                }
                             }
                             .heightIn(min = 48.dp)
                             .padding(horizontal = 18.dp, vertical = 14.dp),
@@ -522,14 +539,16 @@ private fun CleanupStyleRow(selected: CleanupPreset, onSelect: (CleanupPreset) -
         expanded = expanded,
         onExpandedChange = { expanded = it },
     ) {
-        Column(Modifier.selectableGroup()) {
-            CleanupPreset.entries.forEach { preset ->
+        LiquidOptions(CleanupPreset.entries.indexOf(selected)) {
+            CleanupPreset.entries.forEachIndexed { i, preset ->
                 Row(
                     modifier = Modifier
+                        .option(i)
                         .fillMaxWidth()
                         .heightIn(min = 56.dp)
+                        .clip(FieldShape)
                         .selectable(selected = preset == selected, onClick = { onSelect(preset) }, role = Role.RadioButton)
-                        .padding(vertical = 6.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     DropRadio(selected = preset == selected)
@@ -574,7 +593,7 @@ private fun VocabularyRow(value: String, onValueChange: (String) -> Unit) {
         )
         if (terms.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                terms.forEach { term -> DropChip(term) }
+                terms.forEachIndexed { i, term -> key(i) { DropChip(term, Modifier.dropIn(i)) } }
             }
         }
     }

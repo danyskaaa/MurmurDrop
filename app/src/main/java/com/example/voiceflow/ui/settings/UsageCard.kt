@@ -1,7 +1,6 @@
 package com.example.voiceflow.ui.settings
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -40,9 +39,8 @@ import com.example.voiceflow.domain.stats.UsageFormat
 import com.example.voiceflow.domain.stats.UsageHistory
 import com.example.voiceflow.domain.stats.UsagePeriod
 import com.example.voiceflow.ui.drop.Drop
+import com.example.voiceflow.ui.drop.LiquidReveal
 import com.example.voiceflow.ui.drop.DropCard
-import com.example.voiceflow.ui.drop.DropEnter
-import com.example.voiceflow.ui.drop.DropExit
 import com.example.voiceflow.ui.drop.DropSwitcher
 import com.example.voiceflow.ui.drop.DropText
 import com.example.voiceflow.ui.drop.settleSpring
@@ -85,17 +83,13 @@ fun UsageCard(history: UsageHistory, modifier: Modifier = Modifier) {
                 )
             }
 
-            AnimatedVisibility(
-                visible = period == UsagePeriod.THIS_WEEK,
-                enter = DropEnter,
-                exit = DropExit,
-            ) {
+            LiquidReveal(period == UsagePeriod.THIS_WEEK) {
                 WeekBars(history.week(today), today, Modifier.padding(top = 20.dp))
             }
 
-            if (totals.sessions == 0) {
-                Spacer(Modifier.height(12.dp))
+            LiquidReveal(totals.sessions == 0) {
                 DropText(
+                    modifier = Modifier.padding(top = 12.dp),
                     text = if (period == UsagePeriod.THIS_WEEK && history.days.isNotEmpty()) {
                         "No dictation in the last 7 days."
                     } else {
