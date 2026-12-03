@@ -36,7 +36,7 @@ import com.example.voiceflow.domain.model.OverlayPosition
  */
 enum class OverlayWindowSize(val widthDp: Int, val heightDp: Int) {
     COMPACT(76, 76), // dot (18dp) or mic button (56dp); 38dp each side = exactly the dock inset
-    RECORDING(116, 320), // the sphere (68dp), its timer, and the way down when it is thrown away
+    RECORDING(168, 400), // the sphere (116dp), its timer, and the way down when it is thrown away
     MESSAGE(432, 140), // messages (≤188dp inward)
 }
 
@@ -248,6 +248,7 @@ class OverlayWindow<T>(
         if (target != OverlayWindowSize.COMPACT || root == null) {
             applySize(target)
             updateLayout()
+            if (target == OverlayWindowSize.RECORDING && root != null) makeRoom()
         } else {
             val shrink = Runnable {
                 pendingShrink = null
@@ -258,6 +259,45 @@ class OverlayWindow<T>(
             pendingShrink = shrink
             handler.postDelayed(shrink, if (away) HOME_DELAY_MS else SHRINK_DELAY_MS)
         }
+    }
+
+    /** Remembers the dock before the sphere leaves it. */
+    private fun leaveHome() {
+        if (away) return
+        val screen = screenBounds()
+        // A settle that was still under way counts as finished.
+        val settling = physics.mode == Mode.SNAP
+        homeRight = dockedRight
+        homeX = dockedX(screen)
+        homeY = if (settling) Math.round(physics.targetY) else centerY
+        if (settling) onPositionSaved(OverlayPosition(if (homeRight) screen.width() else 0, homeY))
+        away = true
+    }
+
+    /** The sphere is wider than the mic's place at the edge: it grows while gliding clear of it. */
+    private fun makeRoom() {
+        if (dragListener.followsSphere) return // already gliding, or under the finger
+        leaveHome()
+        physics.syncFromParams()
+        physics.targetX = sphereX(physics.x)
+        physics.targetY = sphereY(physics.y)
+        physics.mode = Mode.PLACE
+        physics.start()
+    }
+
+    /** Where the sphere may rest: whole, with its timer, on the screen. */
+    private fun sphereX(x: Float): Float = x.coerceIn(dp(SPHERE_SIDE_DP).toFloat(), (screenBounds().width() - dp(SPHERE_SIDE_DP)).toFloat())
+
+    private fun sphereY(y: Float): Float {
+        val max = (screenBounds().height() - dp(SPHERE_BOTTOM_DP)).toFloat()
+        return y.coerceIn(minOf(dp(SPHERE_TOP_DP).toFloat(), max), max)
+    }
+
+    /** Where the overlay is drawn on the screen now. */
+    fun area(): Rect? {
+        if (root == null) return null
+        val half = dp(OverlayWindowSize.RECORDING.widthDp) / 2
+        return Rect(centerX - half, centerY - half, centerX + half, centerY + dp(SPHERE_BOTTOM_DP))
     }
 
     /** Back to the dock; by now nothing is drawn, and the mic swells up there in place. */
@@ -316,6 +356,7 @@ class OverlayWindow<T>(
         if (away) goHome()
         applySize(size)
         applyAnchors(update = true)
+        if (size == OverlayWindowSize.RECORDING && pendingShrink == null) makeRoom()
     }
 
     private val dragListener: SphereDragListener by lazy { SphereDragListener() }
@@ -328,6 +369,8 @@ class OverlayWindow<T>(
 
         /** Holding starts under a resting finger: small tremors must not carry the sphere along. */
         private var slack = 0f
+        private var slackX = 0f
+        private var slackY = 0f
 
         val followsSphere get() = gesture == Gesture.SPHERE || gesture == Gesture.HOLD
 
@@ -340,19 +383,17 @@ class OverlayWindow<T>(
             slack = if (kind == Gesture.HOLD) dp(10).toFloat() else 0f
             sphereTouch.reset()
             sphereTouch.held = true
-            if (!away) {
-                // A settle that was still under way counts as finished.
-                homeRight = dockedRight
-                homeX = dockedX(screenBounds())
-                homeY = if (physics.mode == Mode.SNAP) Math.round(physics.targetY) else centerY
-                if (physics.mode == Mode.SNAP) onPositionSaved(OverlayPosition(if (homeRight) screenBounds().width() else 0, homeY))
-            }
+            leaveHome()
             physics.syncFromParams()
             physics.mode = Mode.CARRY
-            fingerX = physics.x
-            fingerY = physics.y
-            physics.targetX = physics.x
-            physics.targetY = physics.y
+            slackX = 0f
+            slackY = 0f
+            // Held from the mic, the sphere first makes room at the edge; then the finger leads.
+            fingerX = if (kind == Gesture.HOLD) sphereX(physics.x) else physics.x
+            fingerY = if (kind == Gesture.HOLD) sphereY(physics.y) else physics.y
+            physics.targetX = fingerX
+            physics.targetY = fingerY
+            physics.start()
             cancelPull.begin(SystemClock.uptimeMillis(), screenBounds().height() - fingerY)
             handler.removeCallbacks(cancelTick)
             handler.post(cancelTick)
@@ -377,15 +418,10 @@ class OverlayWindow<T>(
         }
 
         private fun settleSphere() {
-            val screen = screenBounds()
-            val x = physics.targetX.coerceIn(dp(SPHERE_SIDE_DP).toFloat(), (screen.width() - dp(SPHERE_SIDE_DP)).toFloat())
-            val y = physics.targetY.coerceIn(dp(SPHERE_TOP_DP).toFloat(), (screen.height() - dp(SPHERE_BOTTOM_DP)).toFloat())
-            val home = kotlin.math.hypot(x - homeX, y - homeY) < dp(HOME_REACH_DP)
-            physics.targetX = if (home) homeX.toFloat() else x
-            physics.targetY = if (home) homeY.toFloat() else y
-            if (!home) dockedRight = x > screen.width() / 2f // which way a message unfolds
-            else dockedRight = homeRight
-            physics.mode = if (home) Mode.RETURN else Mode.PLACE
+            physics.targetX = sphereX(physics.targetX)
+            physics.targetY = sphereY(physics.targetY)
+            dockedRight = physics.targetX > screenBounds().width() / 2f // which way a message unfolds
+            physics.mode = Mode.PLACE
             physics.start()
         }
 
@@ -421,13 +457,14 @@ class OverlayWindow<T>(
                 fingerX += dx
                 fingerY += dy
                 if (slack > 0f) {
-                    if (kotlin.math.hypot(fingerX - physics.x, fingerY - physics.y) < slack) return
+                    slackX += dx
+                    slackY += dy
+                    if (kotlin.math.hypot(slackX, slackY) < slack) return
                     // Set off from here instead of jumping the slack.
                     slack = 0f
-                    fingerX = physics.x + dx
-                    fingerY = physics.y + dy
+                    fingerX += dx - slackX
+                    fingerY += dy - slackY
                 }
-                away = true
                 val screen = screenBounds()
                 physics.targetX = rubberBand(fingerX, 0f, screen.width().toFloat())
                 physics.targetY = rubberBand(fingerY, 0f, screen.height().toFloat())
@@ -455,7 +492,7 @@ class OverlayWindow<T>(
                     return
                 }
                 endDrag()
-                if (away) settleSphere() else physics.mode = Mode.IDLE
+                settleSphere()
                 if (ended == Gesture.HOLD) recording.onHoldEnd(aborted)
                 return
             }
@@ -476,8 +513,8 @@ class OverlayWindow<T>(
     /** What the current finger is doing. */
     private enum class Gesture { NONE, MOVE, SPHERE, HOLD }
 
-    /** CARRY: the sphere under the finger; PLACE: it stays where it was let go; RETURN: let go at home. */
-    private enum class Mode { IDLE, FOLLOW, SNAP, CARRY, PLACE, RETURN }
+    /** CARRY: the sphere under the finger; PLACE: it stays where it was let go. */
+    private enum class Mode { IDLE, FOLLOW, SNAP, CARRY, PLACE }
 
     /** The tall window also outlives the sphere a little, until it shrinks. */
     private fun sphereShown() = pendingShrink == null
@@ -529,7 +566,7 @@ class OverlayWindow<T>(
             val dt = if (lastFrame == 0L) 1f / 60f else ((frameTimeNanos - lastFrame) / 1e9f).coerceIn(0f, 0.05f)
             lastFrame = frameTimeNanos
             // The sphere sticks to the finger and comes to rest without a bounce.
-            val sphere = mode == Mode.CARRY || mode == Mode.PLACE || mode == Mode.RETURN
+            val sphere = mode == Mode.CARRY || mode == Mode.PLACE
             val k = if (mode == Mode.CARRY) CARRY_STIFFNESS else SPRING_STIFFNESS
             val c = 2f * (if (sphere) 1f else SPRING_DAMPING) * kotlin.math.sqrt(k)
             // Fixed small sub-steps keep the integration stable on any refresh rate.
@@ -564,8 +601,7 @@ class OverlayWindow<T>(
                 running = false
                 vx = 0f
                 vy = 0f
-                if (mode == Mode.RETURN) away = false
-                if (mode == Mode.RETURN || mode == Mode.PLACE) mode = Mode.IDLE
+                if (mode == Mode.PLACE) mode = Mode.IDLE
                 if (mode == Mode.SNAP) {
                     mode = Mode.IDLE
                     onPositionSaved(OverlayPosition(if (dockedRight) screenBounds().width() else 0, centerY))
@@ -676,12 +712,9 @@ class OverlayWindow<T>(
         const val FLING_MIN_DP = 24
 
         /** How close the resting sphere's center may come to the screen edges (below it: the timer). */
-        const val SPHERE_SIDE_DP = 38
-        const val SPHERE_TOP_DP = 48
-        const val SPHERE_BOTTOM_DP = 84
-
-        /** Let go this close to its dock, the sphere is back home. */
-        const val HOME_REACH_DP = 20
+        const val SPHERE_SIDE_DP = 66
+        const val SPHERE_TOP_DP = 72
+        const val SPHERE_BOTTOM_DP = 104
 
         /** The sphere, the message and a fall are gone by then; the mic reappears at home. */
         const val HOME_DELAY_MS = 600L

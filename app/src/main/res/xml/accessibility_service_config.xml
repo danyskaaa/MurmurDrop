@@ -6,12 +6,14 @@
     screen changes, to show the overlay as hidden / dot / full mic button.
     canRetrieveWindowContent + flagRetrieveInteractiveWindows: needed to read and act on nodes
     in other apps' windows (findFocus(FOCUS_INPUT), ACTION_SET_TEXT, ACTION_PASTE).
+    canTakeScreenshot (Android 11+): the recording sphere refracts what is behind it.
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeViewFocused|typeWindowContentChanged|typeViewTextSelectionChanged|typeWindowStateChanged|typeWindowsChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagRetrieveInteractiveWindows|flagReportViewIds|flagIncludeNotImportantViews"
     android:canRetrieveWindowContent="true"
+    android:canTakeScreenshot="true"
     android:description="@string/accessibility_service_description"
     android:notificationTimeout="100"
     android:settingsActivity="com.example.voiceflow.MainActivity" />

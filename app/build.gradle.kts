@@ -19,8 +19,8 @@ android {
         applicationId = "com.example.voiceflow"
         minSdk = 26
         targetSdk = 35
-        versionCode = 37
-        versionName = "0.26.0"
+        versionCode = 38
+        versionName = "0.27.0"
         buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
     }
 

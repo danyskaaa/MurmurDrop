@@ -83,10 +83,10 @@ enum class OverlayPresentation { HIDDEN, DOT, FULL }
 private val DotSize = 18.dp
 private val ButtonSize = 56.dp
 
-/** The water sphere, centered where the mic is; it ends 4dp short of the docked edge. */
-private val SphereSize = 68.dp
+/** The water sphere, centered in the window, which moves clear of the edge to make room for it. */
+private val SphereSize = 116.dp
 /** Center of the timer below the sphere's center. */
-private val TimerDrop = 51.dp
+private val TimerDrop = 76.dp
 private val TimerFill = Color(0xC71C1C22)
 private val SphereDanger = Color(0xFFE53935)
 
@@ -100,7 +100,7 @@ private enum class CircleContent { NONE, MIC }
 /**
  * The whole overlay, laid out inside a fixed-size window (see [OverlayWindow]):
  * - a primary circle that morphs dot (18dp) → mic button (56dp) in place;
- * - while recording: one sphere of water exactly where the mic was, with the timer under it; while
+ * - while recording: one sphere of watery glass growing out of the mic, with the timer under it; while
  *   processing the same sphere turns into a spinning star of water;
  * - a message pill that unfolds from the same spot.
  */
@@ -114,6 +114,7 @@ fun OverlayBubble(
     away: Boolean,
     silence: () -> Float,
     touch: SphereTouch,
+    backdrop: Backdrop,
     onMicClick: () -> Unit,
     onConfirmClick: () -> Unit,
     onCancelClick: () -> Unit,
@@ -162,7 +163,7 @@ fun OverlayBubble(
 
         // Above the dissolving mic.
         if (sphere || !motion.atRest) {
-            WaterSphere(motion, accent, SphereDanger, radius, Modifier.fillMaxSize(), silence)
+            WaterSphere(motion, accent, SphereDanger, radius, Modifier.fillMaxSize(), silence, backdrop)
         }
         if (recording != null) {
             Box(
