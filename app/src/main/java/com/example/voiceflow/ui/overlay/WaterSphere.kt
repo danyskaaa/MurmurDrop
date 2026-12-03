@@ -26,15 +26,13 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.platform.LocalView
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * The finger on the sphere, written by the window (raw screen coordinates, so nothing the overlay
@@ -204,9 +202,7 @@ internal fun rememberSphereMotion(
 
 /** The sphere, drawn around the center of its box. [radius] in px; the box must leave room around it. */
 @Composable
-internal fun WaterSphere(motion: SphereMotion, accent: Color, danger: Color, radius: Float, modifier: Modifier = Modifier, silence: () -> Float = { 0f }, backdrop: Backdrop? = null) {
-    val view = LocalView.current
-    val onScreen = remember { IntArray(2) }
+internal fun WaterSphere(motion: SphereMotion, accent: Color, danger: Color, radius: Float, modifier: Modifier = Modifier, silence: () -> Float = { 0f }) {
     val paths = remember { SpherePaths() }
     Canvas(
         modifier.graphicsLayer {
@@ -216,8 +212,6 @@ internal fun WaterSphere(motion: SphereMotion, accent: Color, danger: Color, rad
     ) {
         val r = radius * motion.presence.coerceAtLeast(0f) * (0.55f + 0.45f * motion.intact)
         if (r < 1f) return@Canvas
-        // The canvas fills the overlay window, so the view's place is the canvas's.
-        view.getLocationOnScreen(onScreen)
         val at = Offset(center.x + motion.x, center.y + motion.y)
         // Longer along its path the faster it moves, keeping its volume.
         val speed = hypot(motion.vx, motion.vy) / radius
@@ -225,7 +219,7 @@ internal fun WaterSphere(motion: SphereMotion, accent: Color, danger: Color, rad
         val heading = if (stretch > 0.001f) atan2(motion.vy, motion.vx) * 180f / PI.toFloat() else 0f
         rotate(heading, at) {
             scale(1f + stretch, 1f - 0.6f * stretch, at) {
-                rotate(-heading, at) { drawSphere(motion, at, r, accent, danger, paths, silence(), backdrop?.layers.orEmpty(), Offset(onScreen[0] + at.x, onScreen[1] + at.y)) }
+                rotate(-heading, at) { drawSphere(motion, at, r, accent, danger, paths, silence()) }
             }
         }
         if (motion.intact < 1f) {
@@ -234,7 +228,7 @@ internal fun WaterSphere(motion: SphereMotion, accent: Color, danger: Color, rad
             for (i in 0 until 4) {
                 val side = (i - 1.5f) * 0.5f
                 val from = Offset(at.x + side * r * (0.8f + 1.6f * gone), at.y - r * (0.5f + gone * (1.1f + 0.5f * (i % 2))))
-                drawCircle(lerp(accent, danger, motion.danger), r * (0.2f - 0.03f * i) * (0.4f + 0.6f * motion.intact), from, alpha = 0.4f)
+                drawCircle(lerp(accent, danger, motion.danger), r * (0.2f - 0.03f * i) * (0.4f + 0.6f * motion.intact), from, alpha = 0.85f)
             }
         }
     }
@@ -243,10 +237,9 @@ internal fun WaterSphere(motion: SphereMotion, accent: Color, danger: Color, rad
 private class SpherePaths {
     val body = Path()
     val inner = Path()
-    val lens = LensMesh()
 }
 
-private fun DrawScope.drawSphere(m: SphereMotion, c: Offset, r: Float, accent: Color, danger: Color, paths: SpherePaths, silence: Float, behind: List<Backdrop.Layer>, screen: Offset) {
+private fun DrawScope.drawSphere(m: SphereMotion, c: Offset, r: Float, accent: Color, danger: Color, paths: SpherePaths, silence: Float) {
     val t = m.flow
     val lv = m.level
     val pr = m.star
@@ -255,16 +248,23 @@ private fun DrawScope.drawSphere(m: SphereMotion, c: Offset, r: Float, accent: C
     val shifted = if (drift > 0f) lerp(accent, Cyan, 0.6f * drift) else lerp(accent, Violet, -0.75f * drift)
     // Cool blue whatever the accent, only leaning towards it.
     val tint = lerp(lerp(lerp(Ice, accent, 0.35f), shifted, 0.7f * pr), danger, m.danger * 0.85f)
-    val light = lerp(tint, Color.White, 0.6f)
+    val light = lerp(tint, Color.White, 0.55f)
 
-    // Outline: a soft bubble, never quite still, livelier with the voice; nine turning lobes while processing.
+    // Soft shadow on the app below.
+    val shadowAt = Offset(c.x, c.y + r * 0.12f)
+    drawCircle(
+        Brush.radialGradient(0f to Color.Black.copy(alpha = 0.1f), 0.8f to Color.Black.copy(alpha = 0.06f), 1f to Color.Transparent, center = shadowAt, radius = r * 1.1f),
+        r * 1.1f,
+        shadowAt,
+    )
+
+    // Outline: almost a perfect ball, trembling slightly with the voice; nine turning lobes while processing.
     val body = paths.body
     body.rewind()
     for (i in 0 until OUTLINE) {
         val a = i * TURN / OUTLINE
-        val k = 0.96f * (
-            1f + (0.009f + 0.02f * lv) * sin(2 * a + t * 1.3f) + (0.007f + 0.022f * lv) * sin(3 * a - t * 1.9f) +
-                (0.003f + 0.014f * lv) * sin(5 * a + t * 2.7f) + 0.03f * pr * (cos(9 * (a - t * 0.9f)) - 1f)
+        val k = 0.95f * (
+            1f + (0.004f + 0.012f * lv) * sin(3 * a + t * 2.1f) + (0.003f + 0.01f * lv) * sin(5 * a - t * 2.9f) + 0.04f * pr * (cos(9 * (a - t * 0.9f)) - 1f)
             )
         val x = c.x + cos(a) * r * k
         val y = c.y + sin(a) * r * k
@@ -272,110 +272,127 @@ private fun DrawScope.drawSphere(m: SphereMotion, c: Offset, r: Float, accent: C
     }
     body.close()
 
-    val inner = paths.inner
-    val box = Size(r * 2.4f, r * 2.4f)
     val topLeft = Offset(c.x - r * 1.2f, c.y - r * 1.2f)
+    val box = Size(r * 2.4f, r * 2.4f)
+    /** Height of the horizon at [q] (-1..1 across): nearly level, rippling with the voice, still at the rim. */
+    fun horizon(q: Float): Float {
+        val ripple = (0.01f + 0.045f * lv) * sin(q * 4.2f + t * 2.4f) + (0.005f + 0.028f * lv) * sin(q * 8f - t * 3.1f)
+        return c.y + r * (0.02f + 0.035f * q * q + ripple * (1f - q * q).coerceAtLeast(0f))
+    }
 
     clipPath(body) {
-        // The screen behind, seen through the water. Without it the real screen shows through as it is.
-        if (behind.isNotEmpty()) {
-            drawIntoCanvas { paths.lens.draw(it.nativeCanvas, behind, c.x, c.y, screen.x, screen.y, r * 1.04f, t, lv) }
-        }
-        // Nearly clear in the middle, a breath of color towards the skin.
+        val inner = paths.inner
+        // The dark upper half.
         drawRect(
-            Brush.radialGradient(
-                0f to light.copy(alpha = 0.06f),
-                0.55f to tint.copy(alpha = 0.12f),
-                0.85f to tint.copy(alpha = 0.26f),
-                1f to tint.copy(alpha = 0.46f),
-                center = Offset(c.x - r * 0.12f, c.y - r * 0.18f),
-                radius = r,
+            Brush.verticalGradient(
+                0f to lerp(Ink, tint, 0.16f),
+                0.5f to Ink,
+                0.88f to lerp(Ink, tint, 0.12f),
+                1f to lerp(Ink, tint, 0.34f),
+                startY = c.y - r, endY = c.y + r * 0.1f,
             ),
-            topLeft, box,
+            topLeft, box, alpha = 0.98f,
         )
-        // Water swaying inside.
-        for (l in 0..2) {
-            fun wave(q: Float) = c.y + r * (0.12f + 0.24f * l) + r * (0.045f + 0.09f * lv) * sin(q * (3.1f + l * 0.6f) + (if (l == 1) -1 else 1) * t * (1.5f + 0.3f * l) + l * 2f)
-            inner.rewind()
-            for (i in 0..BAND) {
-                val q = i * 2f / BAND - 1f
-                if (i == 0) inner.moveTo(c.x - r * 1.1f, wave(q)) else inner.lineTo(c.x + q * r * 1.1f, wave(q))
-            }
-            if (l == 0) {
-                // The surface catches a thread of light.
-                drawPath(
-                    inner,
-                    Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0f), Color.White.copy(alpha = 0.6f), Color.White.copy(alpha = 0f)), startX = c.x - r, endX = c.x + r),
-                    style = Stroke(r * 0.016f),
-                )
-            }
-            inner.lineTo(c.x + r * 1.1f, c.y + r * 1.1f)
-            inner.lineTo(c.x - r * 1.1f, c.y + r * 1.1f)
-            inner.close()
-            drawPath(inner, Brush.verticalGradient(listOf(light.copy(alpha = 0.2f), tint.copy(alpha = 0.12f)), startY = c.y, endY = c.y + r))
+        // The lit lower half.
+        inner.rewind()
+        inner.moveTo(c.x - r * 1.1f, c.y + r * 1.2f)
+        for (i in 0..BAND) {
+            val q = (i * 2f / BAND - 1f) * 1.1f
+            inner.lineTo(c.x + q * r, horizon(q))
+        }
+        inner.lineTo(c.x + r * 1.1f, c.y + r * 1.2f)
+        inner.close()
+        drawPath(
+            inner,
+            Brush.verticalGradient(
+                0f to light,
+                0.18f to tint,
+                0.55f to lerp(tint, Ink, 0.55f),
+                1f to lerp(tint, Ink, 0.78f),
+                startY = c.y, endY = c.y + r,
+            ),
+            alpha = 0.98f,
+        )
+        // Light gathered at the bottom, and the glow the horizon throws both ways.
+        val pool = Offset(c.x, c.y + r * 0.95f)
+        drawCircle(Brush.radialGradient(listOf(light.copy(alpha = 0.45f), light.copy(alpha = 0f)), pool, r * 0.75f), r * 0.75f, pool, blendMode = BlendMode.Screen)
+        scale(1f, 0.3f, c) {
+            drawCircle(Brush.radialGradient(listOf(light.copy(alpha = 0.4f + 0.2f * lv), light.copy(alpha = 0f)), c, r * 0.75f), r * 0.75f, c, blendMode = BlendMode.Screen)
+        }
+        // Specks circling inside, each on its own latitude; the near ones are larger and brighter.
+        for (n in 0 until SPECKS) {
+            val lat = (frac(n * 0.7548777f + 0.3f) * 2f - 1f) * 0.88f
+            val own = frac(n * 0.5698403f + 0.7f)
+            val ring = sqrt(1f - lat * lat) * 0.86f * (0.45f + 0.55f * own)
+            // Whole turns per 1000 s, the period of the flow's phase.
+            val a = frac(n * 0.618034f) * TURN + t * TURN * (25 + (own * 50f).toInt()) / 1000f
+            val near = (sin(a) + 1f) / 2f
+            val glow = (0.18f + 0.5f * near) * (0.55f + 0.45f * sin(t * 2.2f + n * 1.9f)) * (1f + 0.6f * lv)
+            drawCircle(
+                if (n % 3 == 0) light else Color.White,
+                r * (0.009f + 0.016f * near) * (if (n % 9 == 0) 1.7f else 1f),
+                Offset(c.x + r * cos(a) * ring, c.y + r * (lat * 0.86f + 0.04f * sin(t * 1.3f + n))),
+                alpha = glow.coerceIn(0f, 1f),
+                blendMode = BlendMode.Screen,
+            )
         }
         // Syllables travel outwards as rings.
         for (age in m.rings) {
             val p = age / 0.8f
-            if (p < 1f) drawCircle(Color.White, r * (0.15f + 0.8f * p), c, alpha = 0.2f * (1f - p), style = Stroke(r * 0.04f * (1f - 0.5f * p)))
+            if (p < 1f) drawCircle(light, r * (0.15f + 0.85f * p), c, alpha = 0.28f * (1f - p), style = Stroke(r * 0.05f * (1f - 0.5f * p)), blendMode = BlendMode.Screen)
         }
-        // Tiny bubbles rising, brighter and fuller with the voice.
-        for (n in 0 until SPECKS) {
-            val own = frac(n * 0.618034f)
-            // Whole rounds per 1000 s, the period of the flow's phase.
-            val life = frac(n * 0.37f + t * (30 + (50f * own).toInt()) / 1000f)
-            val px = (frac(n * 0.7548777f) * 2f - 1f) * 0.72f + 0.04f * sin(t * 1.4f + n)
-            val py = 0.85f - 1.7f * life
-            val edge = ((0.8f - px * px - py * py) * 8f).coerceIn(0f, 1f)
-            if (edge <= 0f) continue
-            val size = r * (0.01f + 0.026f * own * own) * (1f + 0.4f * lv)
-            val glow = sin(life * PI.toFloat()) * (0.4f + 0.3f * lv) * edge
-            val at = Offset(c.x + px * r, c.y + py * r)
-            drawCircle(Color.White, size, at, alpha = glow * 0.35f)
-            drawCircle(Color.White, size, at, alpha = glow, style = Stroke(r * 0.008f))
-            drawCircle(Color.White, size * 0.35f, Offset(at.x - size * 0.3f, at.y - size * 0.3f), alpha = glow)
+        // The horizon: a crisp band of light in a soft one, thinning towards the rim.
+        fun band(thick: Float, color: Color, alpha: Float, below: Float = 0f) {
+            inner.rewind()
+            for (side in 0..1) {
+                for (i in 0..BAND) {
+                    val q = (if (side == 0) i * 2f / BAND - 1f else 1f - i * 2f / BAND) * 0.97f
+                    val w = thick * r * (1f - q * q * 0.75f) * (if (side == 0) -1f else 1f)
+                    val px = c.x + q * r
+                    val py = horizon(q) + below * r + w
+                    if (side == 0 && i == 0) inner.moveTo(px, py) else inner.lineTo(px, py)
+                }
+            }
+            inner.close()
+            drawPath(
+                inner,
+                Brush.horizontalGradient(
+                    0f to color.copy(alpha = 0.25f * alpha),
+                    0.28f to color.copy(alpha = alpha),
+                    0.72f to color.copy(alpha = alpha),
+                    1f to color.copy(alpha = 0.25f * alpha),
+                    startX = c.x - r, endX = c.x + r,
+                ),
+            )
         }
-        // The skin: a faint glow inside and a thin line of shifting color.
-        drawPath(body, light, alpha = 0.10f, style = Stroke(r * 0.2f))
-        drawPath(body, light, alpha = 0.16f, style = Stroke(r * 0.1f))
-        drawPath(body, tint, alpha = 0.45f, style = Stroke(r * 0.04f))
+        band(0.12f, light, 0.22f)
+        band(0.065f, lerp(light, Color.White, 0.5f), 0.45f)
+        band(0.03f + 0.012f * lv, Color.White, 1f)
+        band(0.008f, Color.White, 0.35f, below = 0.16f)
+        // The edge of the lens, and a thin rim of light.
+        drawRect(
+            Brush.radialGradient(0.7f to Ink.copy(alpha = 0f), 0.95f to Ink.copy(alpha = 0.55f), 1f to Ink.copy(alpha = 0.6f), center = c, radius = r),
+            topLeft, box,
+        )
         drawPath(
             body,
             Brush.linearGradient(
-                0f to Color.White.copy(alpha = 0.9f),
-                0.25f to lerp(Aqua, tint, m.danger).copy(alpha = 0.65f),
-                0.5f to tint.copy(alpha = 0.5f),
-                0.72f to lerp(Lilac, tint, m.danger).copy(alpha = 0.6f),
-                1f to Color.White.copy(alpha = 0.85f),
-                start = Offset(c.x - r * 0.8f, c.y - r * 0.8f),
-                end = Offset(c.x + r * 0.8f, c.y + r * 0.8f),
+                0f to Color.White.copy(alpha = 0.55f),
+                0.35f to Color.White.copy(alpha = 0.1f),
+                0.6f to light.copy(alpha = 0.25f),
+                1f to light.copy(alpha = 0.9f),
+                start = Offset(c.x - r * 0.4f, c.y - r),
+                end = Offset(c.x + r * 0.3f, c.y + r),
             ),
-            style = Stroke(r * 0.03f),
+            style = Stroke(r * 0.05f),
         )
-        // Light lying on it, swaying with the water.
-        val sway = 3.4f * sin(t)
-        fun glint(from: Float, sweep: Float, at: Float, width: Float, alpha: Float) = drawArc(
-            Color.White, from, sweep, false, Offset(c.x - r * at, c.y - r * at), Size(r * 2f * at, r * 2f * at),
-            alpha = alpha, style = Stroke(r * width, cap = StrokeCap.Round),
+        drawOval(
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), Color.Transparent), startY = c.y - r * 0.86f, endY = c.y - r * 0.4f),
+            Offset(c.x - r * 0.55f, c.y - r * 0.87f), Size(r * 1.1f, r * 0.54f),
         )
-        glint(204f + sway, 40f, 0.8f, 0.07f, 0.2f)
-        glint(206f + sway, 35f, 0.8f, 0.035f, 0.7f)
-        glint(251f + sway, 3.5f, 0.8f, 0.035f, 0.6f)
-        glint(26f - sway, 46f, 0.84f, 0.06f, 0.16f)
-        glint(31f - sway, 32f, 0.84f, 0.02f, 0.6f)
     }
     // Silence running out: an arc of light closes around the rim before it confirms by itself.
     if (silence > 0f) {
-        drawArc(
-            tint,
-            startAngle = -90f,
-            sweepAngle = 360f * silence,
-            useCenter = false,
-            topLeft = Offset(c.x - r * 0.9f, c.y - r * 0.9f),
-            size = Size(r * 1.8f, r * 1.8f),
-            alpha = 0.5f,
-            style = Stroke(r * 0.07f, cap = StrokeCap.Round),
-        )
         drawArc(
             Color.White,
             startAngle = -90f,
@@ -383,8 +400,8 @@ private fun DrawScope.drawSphere(m: SphereMotion, c: Offset, r: Float, accent: C
             useCenter = false,
             topLeft = Offset(c.x - r * 0.9f, c.y - r * 0.9f),
             size = Size(r * 1.8f, r * 1.8f),
-            alpha = 0.9f,
-            style = Stroke(r * 0.035f, cap = StrokeCap.Round),
+            alpha = 0.85f,
+            style = Stroke(r * 0.07f, cap = StrokeCap.Round),
         )
     }
 }
@@ -393,12 +410,11 @@ private fun frac(v: Float): Float = v - kotlin.math.floor(v)
 
 private fun smooth(t: Float): Float = t.coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
 
-private val Ice = Color(0xFF5ABEFF)
-private val Aqua = Color(0xFF96EBFF)
-private val Lilac = Color(0xFFC4AAFF)
+private val Ink = Color(0xFF03050A)
+private val Ice = Color(0xFF60A5FA)
 private val Violet = Color(0xFF7C4DFF)
 private val Cyan = Color(0xFF22D3EE)
 private const val TURN = (2.0 * PI).toFloat()
 private const val OUTLINE = 120
 private const val BAND = 32
-private const val SPECKS = 26
+private const val SPECKS = 44

@@ -41,7 +41,6 @@ import com.example.voiceflow.domain.stats.UsageFormat
 import com.example.voiceflow.domain.text.LoudSpeech
 import com.example.voiceflow.ui.drop.Drop
 import com.example.voiceflow.ui.drop.DropTheme
-import com.example.voiceflow.ui.overlay.Backdrop
 import com.example.voiceflow.ui.overlay.OverlayBubble
 import com.example.voiceflow.ui.overlay.OverlayPresentation
 import com.example.voiceflow.ui.overlay.OverlayWindow
@@ -59,9 +58,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -104,9 +101,6 @@ class OverlayForegroundService : LifecycleService(), SavedStateRegistryOwner {
     /** 0..1: how much of the silence before the automatic confirm is used up (its last part only). */
     private val silence = MutableStateFlow(0f)
 
-    /** What the bubble refracts. */
-    private val backdrop = Backdrop()
-
     private var levelJob: Job? = null
     private var processingJob: Job? = null
     private var resetJob: Job? = null
@@ -148,17 +142,6 @@ class OverlayForegroundService : LifecycleService(), SavedStateRegistryOwner {
         }
         lifecycleScope.launch {
             windowSize.collect { overlay?.setSize(it) }
-        }
-        lifecycleScope.launch {
-            val capture = BackdropCapture(backdrop, packageName) { overlay?.area() }
-            state.map { it is OverlayState.Recording || it == OverlayState.Processing }.distinctUntilChanged().collectLatest { shown ->
-                if (shown) {
-                    capture.run()
-                } else {
-                    delay(BACKDROP_LINGER_MS) // the sphere is still leaving
-                    capture.clear()
-                }
-            }
         }
         createNotificationChannel()
         _running.value = true
@@ -230,7 +213,6 @@ class OverlayForegroundService : LifecycleService(), SavedStateRegistryOwner {
                         away = away,
                         silence = { silence.value },
                         touch = touch,
-                        backdrop = backdrop,
                         onMicClick = ::onMicClick,
                         onConfirmClick = ::stopRecording,
                         onCancelClick = ::cancelRecording,
@@ -495,7 +477,6 @@ class OverlayForegroundService : LifecycleService(), SavedStateRegistryOwner {
 
     companion object {
         private const val TAG = "OverlayService"
-        private const val BACKDROP_LINGER_MS = 700L
         private const val CHANNEL_ID = "overlay"
         private const val NOTIFICATION_ID = 1
         private const val ACTION_STOP = "com.example.voiceflow.action.STOP_OVERLAY"
