@@ -47,7 +47,6 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -271,7 +270,7 @@ fun OverlayBubble(
     }
 }
 
-/** Dot → mic → ✓ → spinner, always centered on the anchor; only its size, alpha and icon change. */
+/** Dot → mic → ✓ → spinning star, always centered on the anchor; only its size, alpha and icon change. */
 @Composable
 private fun PrimaryCircle(
     target: Dp,
@@ -342,7 +341,7 @@ private fun PrimaryCircle(
                     CircleContent.NONE -> Unit
                     CircleContent.MIC -> Icon(Icons.Rounded.Mic, contentDescription = "Start dictation", modifier = iconModifier(26.dp))
                     CircleContent.CONFIRM -> Icon(Icons.Rounded.Check, contentDescription = "Finish and insert", modifier = iconModifier(24.dp))
-                    CircleContent.PROGRESS -> CircularProgressIndicator(iconModifier(24.dp), color = onColor(accent), strokeWidth = 2.5.dp)
+                    CircleContent.PROGRESS -> StarLoadingIndicator(color = onColor(accent), modifier = iconModifier(38.dp))
                 }
             }
         }
@@ -497,7 +496,8 @@ private fun BoxScope.RecordingStack(
             }
         }
 
-        // Cancel ✕: its own round button at the far end (a small accent dot in a drag).
+        // Cancel ✕: its own four-lobed button at the far end (rounds off to a small accent dot in a drag).
+        val cancelPath = remember { Path() }
         val emerge = smoothstep(0.1f, 0.55f, f) // grows as it leaves ✓
         Box(
             Modifier
@@ -510,9 +510,10 @@ private fun BoxScope.RecordingStack(
                 .hitRegion()
                 .drawBehind {
                     val color = androidx.compose.ui.graphics.lerp(StripFill, accent, merge().coerceIn(0f, 1f))
-                    drawCircle(color, alpha = StripAlpha)
+                    cancelPath.setClover(size, roundness = merge().coerceIn(0f, 1f))
+                    drawPath(cancelPath, color, alpha = StripAlpha)
                 }
-                .clip(CircleShape)
+                .clip(CloverShape)
                 .clickable(enabled = expanded, role = Role.Button, onClickLabel = "Cancel recording", onClick = onCancel),
             contentAlignment = Alignment.Center,
         ) {
