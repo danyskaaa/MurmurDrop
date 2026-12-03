@@ -1,5 +1,7 @@
 package com.example.voiceflow.ui.overlay
 
+import kotlinx.coroutines.delay
+import androidx.compose.ui.graphics.drawscope.Stroke
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -131,6 +133,9 @@ private val BackdropBand = Brush.verticalGradient(
     0.78f to BackdropTint.copy(alpha = 0.3f),
     1f to Color.Transparent,
 )
+/** How far a full stretch moves the button towards the bar, and when the returning liquid reaches it. */
+private val PullShift = 10.dp
+private const val PULL_RETURN_MS = 300L
 private const val BACKDROP_COLUMNS = 36
 
 /** What is left of the backdrop in silence. */
@@ -142,7 +147,7 @@ private const val BackdropRestScaleY = 0.72f
 
 // One motion language for every state change: the same low-bounce spring for all sizes and the
 // same fade for all opacity changes, so nothing moves at a different pace or overshoots alone.
-private val SizeSpring = spring<Dp>(dampingRatio = 0.86f, stiffness = 480f)
+private val SizeSpring = spring<Dp>(dampingRatio = 0.76f, stiffness = 420f)
 private val FadeSpec: FiniteAnimationSpec<Float> = tween(180, easing = FastOutSlowInEasing)
 
 private enum class CircleContent { NONE, MIC, CONFIRM, PROGRESS }
@@ -198,6 +203,18 @@ fun OverlayBubble(
         }
     }
 
+    // Droplet pull: the button stretches towards the bar as the liquid leaves it, and bulges as the
+    // liquid comes back. A kick on a spring around zero, so it always ends exactly at rest.
+    val pull = remember { Animatable(0f, visibilityThreshold = 0.001f) }
+    val wasRecording = remember { booleanArrayOf(false) }
+    LaunchedEffect(recording != null) {
+        val started = recording != null
+        if (started == wasRecording[0]) return@LaunchedEffect
+        wasRecording[0] = started
+        if (!started) delay(PULL_RETURN_MS) // the liquid needs this long to flow back
+        pull.animateTo(0f, spring(dampingRatio = 0.42f, stiffness = 260f), initialVelocity = if (started) 4.2f else 3.2f)
+    }
+
     // Docking side as a continuous direction (+1 right, -1 left): when a drag is released on the
     // other half of the screen, the content mirrors smoothly around the circle while the window
     // springs across, instead of flipping in one frame.
@@ -240,6 +257,7 @@ fun OverlayBubble(
             translucent = recording == null && !processing && presentation != OverlayPresentation.FULL,
             level = { smoothLevel },
             merge = { merge.value },
+            pull = { pull.value },
             dir = dir,
             onClick = when {
                 recording != null -> onConfirmClick
@@ -253,7 +271,7 @@ fun OverlayBubble(
         val pillOrigin = TransformOrigin(if (dockedRight) 1f else 0f, 0.5f)
         AnimatedVisibility(
             visible = hasMessage,
-            enter = fadeIn(FadeSpec) + scaleIn(spring(dampingRatio = 0.86f, stiffness = 480f), initialScale = 0.6f, transformOrigin = pillOrigin),
+            enter = fadeIn(FadeSpec) + scaleIn(spring(dampingRatio = 0.72f, stiffness = 380f), initialScale = 0.6f, transformOrigin = pillOrigin),
             exit = fadeOut(FadeSpec) + scaleOut(spring(dampingRatio = 0.86f, stiffness = 480f), targetScale = 0.6f, transformOrigin = pillOrigin),
             modifier = Modifier.anchorWrapped(dockedRight, endInset = ButtonSize / 2),
         ) {
@@ -287,6 +305,7 @@ private fun PrimaryCircle(
     translucent: Boolean,
     level: () -> Float,
     merge: () -> Float,
+    pull: () -> Float,
     dir: () -> Float,
     onClick: () -> Unit,
 ) {
@@ -313,8 +332,10 @@ private fun PrimaryCircle(
                 val m = merge()
                 // ✓ breathes with the voice, about its center (not while it is a line).
                 val s = if (content == CircleContent.CONFIRM) 1f + 0.08f * level() * (1f - m.coerceIn(0f, 1f)) else 1f
-                scaleX = s
-                scaleY = s
+                val stretch = pull() * (1f - m.coerceIn(0f, 1f))
+                scaleX = s * (1f + stretch)
+                scaleY = s * (1f - 0.7f * stretch) // keeps its volume
+                translationX = -dir() * stretch * PullShift.toPx()
                 transformOrigin = TransformOrigin.Center
             },
         propagateMinConstraints = true,
@@ -392,6 +413,7 @@ private fun BoxScope.RecordingStack(
     onCancel: () -> Unit,
 ) {
     val flow = remember { Animatable(0f) } // strip head: 0 = under ✓, 1 = at the ✕ position
+    val join = remember { Animatable(0f) } // 1 = one mass with the buttons, 0 = three separate pieces
     val knob = remember { Animatable(0f) } // ✕ swelling out of the strip's head, and its icon
     val timer = remember { Animatable(0f) }
     val panel = remember { Animatable(0f) }
@@ -399,15 +421,26 @@ private fun BoxScope.RecordingStack(
     val energy = remember { mutableFloatStateOf(0f) } // written by the visualizer, read by the backdrop
     LaunchedEffect(expanded) {
         if (expanded) {
-            launch { flow.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 260f)) }
-            launch { panel.animateTo(1f, tween(320, delayMillis = 80, easing = FastOutSlowInEasing)) }
+            launch {
+                join.snapTo(1f)
+                // One mass until ✕ has nearly arrived; then the necks let go and recoil.
+                delay(230)
+                join.animateTo(0f, spring(dampingRatio = 0.6f, stiffness = 190f))
+            }
+            launch { flow.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 210f)) }
+            launch {
+                delay(60)
+                panel.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 150f))
+            }
             launch { knob.animateTo(1f, tween(220, delayMillis = 200, easing = FastOutSlowInEasing)) }
             launch { timer.animateTo(1f, tween(200, delayMillis = 300, easing = FastOutSlowInEasing)) }
         } else {
             launch { timer.animateTo(0f, tween(100)) }
             launch { panel.animateTo(0f, tween(240, easing = FastOutSlowInEasing)) }
-            knob.animateTo(0f, tween(140)) // ✕ melts back into the strip before it retracts
-            flow.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 320f))
+            // The strip takes hold of both buttons again, then pulls ✕ back into ✓.
+            launch { join.animateTo(1f, tween(150, easing = FastOutSlowInEasing)) }
+            knob.animateTo(0f, tween(130))
+            flow.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 260f))
         }
     }
     if (!expanded && flow.value <= 0.01f && panel.value <= 0.001f && timer.value <= 0.001f) return
@@ -424,9 +457,12 @@ private fun BoxScope.RecordingStack(
                 .anchorPlaced(dir, width = { BackdropWidth }, height = { BackdropHeight }, shift = { VizCenter })
                 .graphicsLayer {
                     val strength = smoothstep(0f, 0.75f, energy.floatValue)
-                    alpha = panel.value * sideFade(dir()) * (BackdropQuietAlpha + (1f - BackdropQuietAlpha) * strength)
-                    scaleX = BackdropRestScaleX + (1.05f - BackdropRestScaleX) * strength
-                    scaleY = BackdropRestScaleY + (1.1f - BackdropRestScaleY) * strength
+                    alpha = panel.value.coerceIn(0f, 1f) * sideFade(dir()) * (BackdropQuietAlpha + (1f - BackdropQuietAlpha) * strength)
+                    // Flows out from under ✓ while opening.
+                    val p = panel.value
+                    scaleX = (BackdropRestScaleX + (1.05f - BackdropRestScaleX) * strength) * (0.2f + 0.8f * p)
+                    scaleY = (BackdropRestScaleY + (1.1f - BackdropRestScaleY) * strength) * (0.4f + 0.6f * p)
+                    translationX = dir() * VizCenter.toPx() * (1f - p)
                     compositingStrategy = CompositingStrategy.Offscreen
                 },
         ) {
@@ -464,10 +500,9 @@ private fun BoxScope.RecordingStack(
                 .hitRegion()
                 .graphicsLayer {
                     val p = panel.value
-                    alpha = p * (1f - 0.35f * merge().coerceIn(0f, 1f)) * sideFade(dir())
-                    val s = 0.8f + 0.2f * p
-                    scaleX = s
-                    scaleY = s
+                    alpha = p.coerceIn(0f, 1f) * (1f - 0.35f * merge().coerceIn(0f, 1f)) * sideFade(dir())
+                    scaleX = 0.25f + 0.75f * p
+                    scaleY = 0.55f + 0.45f * p
                     transformOrigin = TransformOrigin(if (dir() > 0f) 0.85f else 0.15f, 0.5f) // the center of ✓
                 },
         ) {
@@ -488,33 +523,53 @@ private fun BoxScope.RecordingStack(
     // strip and ✕ are three separate pieces. Only a drag turns them into a line with two dots.
     val f = flow.value
     if (f > 0.01f) {
-        // The strip (and, in a drag, the line). Drawn in inward coordinates and mirrored with
-        // scaleX so it always runs away from the docked edge.
+        // The liquid body: while flowing it joins ✓ and ✕ into one mass; at rest it is the timer
+        // strip, and in a drag the line. Drawn in inward coordinates and mirrored with scaleX so it
+        // always runs away from the docked edge. No layer alpha: that would clip the swells.
+        val bodyPath = remember { Path() }
         Canvas(
             Modifier
-                .anchorPlaced(dir, width = { CancelCenter }, height = { StripHeight }, endInset = 0.dp)
-                .graphicsLayer {
-                    scaleX = -dir()
-                    alpha = StripAlpha
-                },
+                .anchorPlaced(dir, width = { CancelCenter + ButtonSize / 2 }, height = { ButtonSize }, endInset = 0.dp)
+                .graphicsLayer { scaleX = -dir() },
         ) {
             val cy = size.height / 2f
+            val radius = ButtonSize.toPx() / 2f
             val cancelX = CancelCenter.toPx() * f
-            val restHalf = StripHeight.toPx() / 2f * (0.55f + 0.45f * f.coerceIn(0f, 1f))
+            val j = join.value * (1f - mc)
+            val goo = j.coerceIn(0f, 1f)
+            val stripHalf = StripHeight.toPx() / 2f
+            // Short = thick, stretched = thin, like any pulled drop.
+            val pulled = smoothstep(0.1f, 1f, f)
+            val restHalf = stripHalf + (radius * 0.72f - stripHalf) * goo * (1f - pulled)
             val lineHalf = LineThickness.toPx() / 2f * (1f + 0.6f * smoothLevel())
             val half = restHalf + (lineHalf - restHalf) * mc
-            // Rest: from just past ✓ to just before ✕. Drag: from beside the ✓ dot to beside the ✕ dot.
+            // Joined: from under ✓ to under ✕. Rest: from just past ✓ to just before ✕ (letting go
+            // recoils a little past that). Drag: from beside the ✓ dot to beside the ✕ dot.
             val dragInset = DragDotSize.toPx() / 2f + 4.dp.toPx()
-            val start = StripStart.toPx() + (dragInset - StripStart.toPx()) * mc
-            val restEnd = cancelX - ButtonSize.toPx() / 2f - ButtonGap.toPx()
+            val gap = StripStart.toPx() * (1f - j.coerceIn(-0.12f, 1f))
+            val start = gap + (dragInset - gap) * mc
+            val restEnd = cancelX - gap
             val end = restEnd + ((cancelX - dragInset) - restEnd) * mc
             if (end > start + 1f) {
-                drawRoundRect(
-                    color = androidx.compose.ui.graphics.lerp(StripFill, accent, mc),
-                    topLeft = Offset(start, cy - half),
-                    size = Size(end - start, half * 2f),
-                    cornerRadius = CornerRadius(half),
+                val swell = (1f - mc) * (goo * 2.5f + 1.6f * smoothLevel()).dp.toPx()
+                val phase = flowPhase.floatValue * 1.4f
+                val tint = androidx.compose.ui.graphics.lerp(StripFill, accent, maxOf(mc, 0.6f * goo))
+                if (goo > 0.01f) {
+                    // Frosted skin around the mass while it flows.
+                    bodyPath.setLiquidBody(start, end, cy, half, radius, j, swell, phase, grow = 5.dp.toPx() * goo)
+                    drawPath(bodyPath, androidx.compose.ui.graphics.lerp(accent, Color.White, 0.35f), alpha = 0.2f * goo)
+                }
+                bodyPath.setLiquidBody(start, end, cy, half, radius, j, swell, phase)
+                drawPath(
+                    bodyPath,
+                    Brush.verticalGradient(
+                        listOf(androidx.compose.ui.graphics.lerp(tint, Color.White, 0.16f), tint),
+                        startY = cy - half,
+                        endY = cy + half,
+                    ),
+                    alpha = StripAlpha - 0.2f * goo,
                 )
+                drawPath(bodyPath, TopLight, alpha = (0.1f + 0.25f * goo) * (1f - mc), style = Stroke(1.2.dp.toPx()))
             }
         }
 
@@ -530,6 +585,12 @@ private fun BoxScope.RecordingStack(
                     shift = { CancelCenter * f },
                 )
                 .hitRegion()
+                .graphicsLayer {
+                    // A drop in flight: longer along its path the faster it moves, round when it stops.
+                    val rush = (kotlin.math.abs(flow.velocity) * 0.03f).coerceAtMost(0.24f) * (1f - merge().coerceIn(0f, 1f))
+                    scaleX = 1f + rush
+                    scaleY = 1f - 0.7f * rush
+                }
                 .drawBehind {
                     val color = androidx.compose.ui.graphics.lerp(StripFill, accent, merge().coerceIn(0f, 1f))
                     cancelPath.setClover(size, roundness = merge().coerceIn(0f, 1f))
@@ -560,7 +621,7 @@ private fun BoxScope.RecordingStack(
     if (timer.value > 0.001f) {
         Box(
             Modifier
-                .anchorPlaced(dir, width = { TimerWidth }, height = { StripHeight }, shift = { VizCenter })
+                .anchorPlaced(dir, width = { TimerWidth }, height = { StripHeight }, shift = { VizCenter + CancelCenter * ((flow.value - 1f) / 2f) }) // rides the strip
                 .graphicsLayer {
                     val hide = (1f - 3f * merge()).coerceIn(0f, 1f) // gone early in a drag
                     alpha = timer.value * hide * sideFade(dir())
@@ -581,7 +642,7 @@ private fun ElapsedTimer(active: Boolean, startedAt: Long) {
     LaunchedEffect(startedAt, active) {
         while (active) {
             elapsedMs = SystemClock.elapsedRealtime() - startedAt
-            kotlinx.coroutines.delay(250)
+            delay(250)
         }
     }
     DropText(
