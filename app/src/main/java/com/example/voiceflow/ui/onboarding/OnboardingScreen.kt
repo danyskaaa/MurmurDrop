@@ -3,17 +3,14 @@ package com.example.voiceflow.ui.onboarding
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -49,10 +46,10 @@ import com.example.voiceflow.ui.drop.Drop
 import com.example.voiceflow.ui.drop.DropButton
 import com.example.voiceflow.ui.drop.DropButtonKind
 import com.example.voiceflow.ui.drop.DropMark
-import com.example.voiceflow.ui.drop.DropPillShape
 import com.example.voiceflow.ui.drop.DropText
+import com.example.voiceflow.ui.drop.drawLiquidDots
+import com.example.voiceflow.ui.drop.drivenWater
 import com.example.voiceflow.ui.drop.dropPage
-import com.example.voiceflow.ui.drop.settleSpring
 import com.example.voiceflow.ui.settings.SettingsViewModel
 import kotlin.math.absoluteValue
 import kotlinx.coroutines.delay
@@ -79,6 +76,8 @@ fun OnboardingScreen(viewModel: SettingsViewModel, replay: Boolean, onDone: () -
         }
     }
 
+    val position = { pager.currentPage + pager.currentPageOffsetFraction }
+
     // Permissions are granted in system screens (or split screen): keep the checkmarks live.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) {
@@ -99,7 +98,6 @@ fun OnboardingScreen(viewModel: SettingsViewModel, replay: Boolean, onDone: () -
             .fillMaxSize()
             .dropPage()
             .statusBarsPadding()
-            .navigationBarsPadding()
             .imePadding(),
     ) {
         Row(
@@ -120,8 +118,9 @@ fun OnboardingScreen(viewModel: SettingsViewModel, replay: Boolean, onDone: () -
                     .graphicsLayer {
                         val away = ((pager.currentPage - page) + pager.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
                         alpha = 1f - 0.5f * away
-                        scaleX = 1f - 0.06f * away
-                        scaleY = 1f - 0.06f * away
+                        // Stretches a little along the pull, like surface tension.
+                        scaleX = 1f - 0.04f * away
+                        scaleY = 1f - 0.08f * away
                     }
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 8.dp),
@@ -137,10 +136,15 @@ fun OnboardingScreen(viewModel: SettingsViewModel, replay: Boolean, onDone: () -
         }
 
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+            Modifier
+                .fillMaxWidth()
+                // The water under the buttons rises with each step.
+                .drivenWater(position, level = { position() / (STEP_COUNT - 1) })
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PageDots(pager.currentPage)
+            PageDots(pager.currentPage, position)
             Spacer(Modifier.weight(1f))
             AnimatedVisibility(visible = pager.currentPage > 0, enter = fadeIn(), exit = fadeOut()) {
                 DropButton("Back", onClick = { goTo(pager.currentPage - 1) }, kind = DropButtonKind.Quiet)
@@ -160,18 +164,12 @@ fun OnboardingScreen(viewModel: SettingsViewModel, replay: Boolean, onDone: () -
 }
 
 @Composable
-private fun PageDots(current: Int) {
-    Row(
-        Modifier.clearAndSetSemantics { contentDescription = "Step ${current + 1} of $STEP_COUNT" },
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        repeat(STEP_COUNT) { i ->
-            val width by animateDpAsState(if (i == current) 24.dp else 8.dp, settleSpring(), label = "dot")
-            val color by animateColorAsState(
-                if (i == current) Drop.colors.accent else Drop.colors.line,
-                label = "dotColor",
-            )
-            Box(Modifier.size(width.coerceAtLeast(8.dp), 8.dp).background(color, DropPillShape))
-        }
-    }
+private fun PageDots(current: Int, position: () -> Float) {
+    val rest = Drop.colors.accent.copy(alpha = 0.25f)
+    val blob = Drop.colors.accent
+    Canvas(
+        Modifier
+            .size(74.dp, 12.dp)
+            .clearAndSetSemantics { contentDescription = "Step ${current + 1} of $STEP_COUNT" },
+    ) { drawLiquidDots(STEP_COUNT, position(), rest, blob) }
 }

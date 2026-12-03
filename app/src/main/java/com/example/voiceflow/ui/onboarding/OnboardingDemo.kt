@@ -199,7 +199,7 @@ private fun BoxScope.DemoOverlay(stage: DemoStage, time: () -> Float, seconds: I
                     accent = colors.accent,
                     spineLength = 96.dp,
                     spineThickness = 20.dp,
-                    modifier = Modifier.align(Alignment.CenterEnd).offset(x = (-32).dp).size(164.dp, 104.dp),
+                    modifier = Modifier.align(Alignment.CenterEnd).offset(x = 4.dp).size(236.dp, 104.dp),
                 )
             }
             Box(

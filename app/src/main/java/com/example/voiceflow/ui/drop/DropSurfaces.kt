@@ -11,11 +11,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -39,11 +39,21 @@ fun Modifier.dropPage(): Modifier {
     val c = Drop.colors
     return drawWithCache {
         val pool = Brush.verticalGradient(listOf(c.pagePool, c.page), endY = minOf(size.height, 380.dp.toPx()).coerceAtLeast(1f))
-        onDrawBehind { drawRect(pool) }
+        // Big still drops of light behind the cards; the cards slide over them.
+        fun spot(x: Float, y: Float, r: Float): Triple<Brush, Float, Offset> {
+            val center = Offset(size.width * x, size.height * y)
+            val radius = (size.width * r).coerceAtLeast(1f)
+            return Triple(Brush.radialGradient(listOf(c.accent.copy(alpha = if (c.isLight) 0.16f else 0.2f), Color.Transparent), center, radius), radius, center)
+        }
+        val spots = listOf(spot(0.95f, 0.16f, 0.6f), spot(0.02f, 0.52f, 0.55f), spot(0.85f, 0.9f, 0.7f))
+        onDrawBehind {
+            drawRect(pool)
+            spots.forEach { (brush, radius, center) -> drawCircle(brush, radius, center) }
+        }
     }
 }
 
-/** A card of glassy water: lit from above, a bright rim, a hint of blue gathering at the bottom. */
+/** A card of liquid glass: translucent, lit from the top left, with a bright rim and a blue lower edge. */
 @Composable
 fun DropCard(
     modifier: Modifier = Modifier,
@@ -57,21 +67,26 @@ fun DropCard(
     Box(
         modifier
             .fillMaxWidth()
-            .then(
-                if (c.isLight) {
-                    Modifier.shadow(5.dp, shape, ambientColor = c.accent.copy(alpha = 0.35f), spotColor = c.accent.copy(alpha = 0.35f))
-                } else {
-                    Modifier
-                },
-            )
             .clip(shape)
             .drawWithCache {
                 val outline = shape.createOutline(size, layoutDirection, this)
                 val fill = Brush.verticalGradient(0.3f to color, 1f to pool)
-                val edge = Brush.verticalGradient(listOf(c.rim, Color.Transparent), endY = minOf(size.height, 64.dp.toPx()).coerceAtLeast(1f))
-                val stroke = Stroke(2.dp.toPx()) // the outer half is clipped
+                val edge = Brush.linearGradient(
+                    0f to c.rim,
+                    0.5f to c.rim.copy(alpha = c.rim.alpha * 0.25f),
+                    1f to c.accent.copy(alpha = if (c.isLight) 0.28f else 0.35f),
+                    start = Offset.Zero,
+                    end = Offset(size.width * 0.6f, size.height),
+                )
+                val sheenRadius = (size.width * 0.55f).coerceAtLeast(1f)
+                val sheenCenter = Offset(size.width * 0.18f, -sheenRadius * 0.55f)
+                val sheen = Brush.radialGradient(
+                    listOf(Color.White.copy(alpha = if (c.isLight) 0.7f else 0.07f), Color.Transparent), sheenCenter, sheenRadius,
+                )
+                val stroke = Stroke(2.5.dp.toPx()) // the outer half is clipped
                 onDrawBehind {
                     drawRect(fill)
+                    drawCircle(sheen, sheenRadius, sheenCenter)
                     drawOutline(outline, edge, style = stroke)
                 }
             },
@@ -113,31 +128,31 @@ fun DropMark(modifier: Modifier = Modifier) {
 }
 
 /**
- * A drop that fills with water as [filled] turns on and drains as it turns off. The surface sloshes
- * only while the level moves. [content] gets the level (0..1).
+ * A drop that fills with water as [filled] turns on and drains as it turns off. The surface rolls
+ * gently while filled and is still when empty. [content] gets the level (0..1).
  */
 @Composable
 fun FillingDrop(filled: Boolean, modifier: Modifier = Modifier, content: @Composable BoxScope.(level: Float) -> Unit) {
     val c = Drop.colors
     val level by animateFloatAsState(if (filled) 1f else 0f, spring(dampingRatio = 1f, stiffness = 90f), label = "level")
+    val clock = rememberWaveClock(moving = filled, periodMs = 3600)
+    val drop = remember { Path() }
+    val water = remember { Path() }
     Box(modifier.dropRipple(filled, c.accent), contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize()) {
-            val drop = Path().apply { setDrop(size) }
+            drop.setDrop(size)
             drawPath(drop, c.mist)
             val l = level.coerceIn(0f, 1f)
             if (l > 0.005f) {
-                val slosh = size.height * 0.05f * sin(l * PI.toFloat()) // flat when empty or full
-                val y = size.height * (1f - l)
-                val water = Path().apply {
-                    moveTo(0f, size.height)
-                    for (i in 0..16) {
-                        val t = i / 16f
-                        lineTo(size.width * t, y + slosh * sin((t * 2f + l * 3f) * PI.toFloat()))
-                    }
-                    lineTo(size.width, size.height)
-                    close()
+                // Full leaves air at the tip, so the surface stays visible.
+                val y = size.height * (1f - 0.8f * l)
+                val amplitude = size.height * (0.022f + 0.04f * sin(l * PI.toFloat()))
+                clipPath(drop) {
+                    water.setWater(size.width, size.height, y - amplitude, amplitude, clock.value + l + 0.5f, crests = 0.9f)
+                    drawPath(water, c.accent, alpha = 0.4f)
+                    water.setWater(size.width, size.height, y, amplitude, l * 2f - clock.value, crests = 0.9f)
+                    drawPath(water, waterBrush(c.accent))
                 }
-                clipPath(drop) { drawPath(water, waterBrush(c.accent)) }
             }
             drawGlint(0.5f)
         }

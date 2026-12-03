@@ -93,6 +93,7 @@ import com.example.voiceflow.ui.drop.DropText
 import com.example.voiceflow.ui.drop.DropTile
 import com.example.voiceflow.ui.drop.FieldShape
 import com.example.voiceflow.ui.drop.FillingDrop
+import com.example.voiceflow.ui.drop.ambientWater
 import com.example.voiceflow.ui.drop.dropIn
 import com.example.voiceflow.ui.drop.dropPage
 import com.example.voiceflow.ui.drop.dropPress
@@ -268,6 +269,7 @@ private fun HeroCard(running: Boolean, canStart: Boolean, missingSteps: List<Str
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .ambientWater(awake = running)
                 .heightIn(min = 76.dp)
                 .toggleable(running, interaction, LocalIndication.current, running || canStart, Role.Switch, onToggle)
                 .dropPress(interaction)

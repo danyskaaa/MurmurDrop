@@ -36,12 +36,12 @@ import kotlin.math.sqrt
  * No blur, glow or halo layers: every dot is one plain anti-aliased `drawCircle`.
  *
  * Motion (see [Motion]):
- * - an envelope with ~15 ms attack and ~90 ms release follows the (auto-gained, noise-gated) mic
- *   level, so syllables punch up immediately and fall back quickly, and quiet input stays calm;
- * - an onset detector (fast envelope minus a slow one) adds a short "bounce" on every speech peak;
- * - each direction around the contour has its own oscillation rate and phase, plus a wave
- *   traveling around the strip, both speeding up with the voice; recent levels ripple outwards
- *   from the middle of the strip towards its ends;
+ * - an envelope with ~25 ms attack and a gradual ~200 ms release follows the (auto-gained,
+ *   noise-gated) mic level, so syllables swell up at once and drain away like water;
+ * - an onset detector (fast envelope minus a slow one) adds a short "bounce" on every speech peak
+ *   and drops a ripple: a ring that spreads outwards from the contour and fades;
+ * - the edge is one continuous surface: smooth swells travel around the contour, faster when
+ *   louder, and recent levels flow from the middle of the strip towards its ends;
  * - silence leaves a thin, calm, breathing outline around the strip.
  *
  * The field is wider than the strip and reaches under ✓ and ✕, which are drawn on top of it.
@@ -55,6 +55,8 @@ fun DotMatrixVisualizer(
     modifier: Modifier = Modifier,
     /** Receives the eased voice energy (0..1) once per frame; drives the backdrop in sync with the dots. */
     energy: MutableFloatState? = null,
+    /** Receives the running phase of the swells (radians), for the backdrop's waves. */
+    flow: MutableFloatState? = null,
 ) {
     val motion = remember { Motion() }
     var frame by remember { mutableLongStateOf(0L) }
@@ -67,6 +69,7 @@ fun DotMatrixVisualizer(
                 if (last >= 0) {
                     motion.step(((now - last) / 1e9f).coerceIn(0f, 0.1f), currentLevel().coerceIn(0f, 1f))
                     energy?.floatValue = motion.glow
+                    flow?.floatValue = motion.phase + motion.idlePhase
                 }
                 last = now
                 frame = now // invalidates the Canvas only (draw phase)
@@ -115,16 +118,15 @@ fun DotMatrixVisualizer(
 
                 // Position around the contour, 0..1: drives per-direction variety and the wave.
                 val around = (atan2(py, px * (maxUp / (halfLen + maxSide))) / twoPi + 1f) % 1f
-                val lane = floor(around * LANES)
                 val fromMiddle = (abs(qx) + abs(dx)) / (halfLen + maxSide) // 0 middle .. 1 ends
-                val ripple = motion.history[min(HISTORY - 1, (fromMiddle * (HISTORY - 1) * 0.7f).toInt())]
+                val ripple = motion.historyAt(fromMiddle * (HISTORY - 2) * 0.8f)
                 val energy = max(ripple, env * (1f - 0.4f * fromMiddle))
 
-                val rate = 1.4f + 2.6f * hash(lane)
-                val phase = twoPi * hash(lane + 17f)
-                val osc = 0.5f + 0.5f * sin(motion.phase * rate * 0.45f + phase)
-                val travel = 0.5f + 0.5f * sin(around * twoPi * 3f - motion.phase * 1.25f)
-                val shape = 0.3f + 0.7f * (0.55f * osc + 0.45f * travel)
+                // Whole numbers of swells around the contour, so the surface has no seam.
+                val osc = 0.5f + 0.5f * sin(around * twoPi * 5f + motion.phase * 1.1f)
+                val travel = 0.5f + 0.5f * sin(around * twoPi * 3f - motion.phase * 0.9f)
+                val chop = 0.5f + 0.5f * sin(around * twoPi * 11f - motion.phase * 1.7f)
+                val shape = 0.38f + 0.62f * (0.4f * osc + 0.42f * travel + 0.18f * chop)
 
                 val speech = (energy * GAIN + onset * BOUNCE * (0.5f + 0.5f * osc)).coerceIn(0f, 1f)
                 val idle = 0.06f + 0.04f * (0.5f + 0.5f * sin(motion.idlePhase * 1.6f + around * 12f))
@@ -132,10 +134,13 @@ fun DotMatrixVisualizer(
                 val reach = pitch * 0.6f + fraction * (maxR - pitch * 0.6f)
 
                 // The outermost dot grows in size (not opacity), so it never looks soft.
-                val grow = ((reach - d) / pitch + 1f).coerceIn(0f, 1f)
+                val crest = motion.crestAt(d / maxR)
+                // Feathered over two dots, and lifted where a ripple passes.
+                val surface = ((reach - d) / (pitch * 1.6f) + 1f).coerceIn(0f, 1f)
+                val grow = max(surface, crest * 0.85f)
                 if (grow <= 0.05f) continue
                 val t = (d / maxR).coerceIn(0f, 1f)
-                val r = radius * (1f - 0.2f * t) * grow
+                val r = radius * (1f - 0.2f * t) * grow * (1f + 0.18f * crest)
                 drawCircle(palette.at(t), r, Offset(x, y), alpha = 1f - 0.25f * t)
             }
         }
@@ -152,7 +157,35 @@ private class Motion {
         private set
     var idlePhase = 0f
         private set
-    val history = FloatArray(HISTORY)
+    private val history = FloatArray(HISTORY)
+
+    /** Ripples in flight: age in seconds (negative = none) and strength. */
+    private val rippleAge = FloatArray(RIPPLES) { -1f }
+    private val rippleForce = FloatArray(RIPPLES)
+    private var nextRipple = 0
+    private var sinceRipple = 1f
+
+    /** Level [age] samples ago, interpolated so the flow is continuous between samples. */
+    fun historyAt(age: Float): Float {
+        // Entries slide by one per sample; history[0] is live, so only older ones are in between.
+        val at = (age - sinceSample / SAMPLE_INTERVAL_S).coerceIn(0f, HISTORY - 1.001f)
+        val i = at.toInt()
+        return history[i] + (history[i + 1] - history[i]) * (at - i)
+    }
+
+    /** Height (0..1) of the ripples at [r]: 0 = the contour, 1 = the edge of the field. */
+    fun crestAt(r: Float): Float {
+        var sum = 0f
+        for (i in 0 until RIPPLES) {
+            val age = rippleAge[i]
+            if (age < 0f) continue
+            val life = age / RIPPLE_S
+            val off = (r - (1f - (1f - life) * (1f - life))) / 0.13f // slows down as it spreads
+            if (off > -1f && off < 1f) sum += rippleForce[i] * (1f - life) * (1f - life) * (1f - off * off)
+        }
+        return min(1f, sum)
+    }
+
     /**
      * [env] through two one-pole stages (smooth attack, gentle release). The second stage makes it
      * ease in as well as out, so the backdrop starts moving gradually instead of jumping.
@@ -171,6 +204,19 @@ private class Motion {
         slow += (env - slow) * (1f - exp(-dt / SLOW_S))
         // Bounce on transients: rises with the onset, then decays fast.
         onset = max((env - slow).coerceAtLeast(0f), onset * exp(-dt / ONSET_DECAY_S))
+        sinceRipple += dt
+        for (i in 0 until RIPPLES) {
+            if (rippleAge[i] >= 0f) {
+                rippleAge[i] += dt
+                if (rippleAge[i] >= RIPPLE_S) rippleAge[i] = -1f
+            }
+        }
+        if (env - slow > RIPPLE_ONSET && sinceRipple > RIPPLE_GAP_S) {
+            sinceRipple = 0f
+            rippleAge[nextRipple] = 0f
+            rippleForce[nextRipple] = ((env - slow) * 2.2f).coerceIn(0.35f, 1f)
+            nextRipple = (nextRipple + 1) % RIPPLES
+        }
         phase += dt * (1.0f + 9f * env + 7f * onset) // louder -> faster dancing
         idlePhase += dt
         sinceSample += dt
@@ -186,19 +232,24 @@ private const val DOT_DP = 3.4f
 private const val PITCH_DP = 4.8f
 private const val GAIN = 1.25f
 private const val BOUNCE = 1.8f
-private const val LANES = 40f
-private const val HISTORY = 16
+private const val RIPPLES = 4
+private const val RIPPLE_S = 0.8f
+private const val RIPPLE_GAP_S = 0.2f
+private const val RIPPLE_ONSET = 0.14f
+private const val HISTORY = 20
 private const val SAMPLE_INTERVAL_S = 0.03f
-private const val ATTACK_S = 0.015f
-private const val RELEASE_S = 0.09f
+private const val ATTACK_S = 0.025f
+private const val RELEASE_S = 0.2f
 private const val SLOW_S = 0.3f
 private const val GLOW_ATTACK_S = 0.09f
-private const val GLOW_RELEASE_S = 0.35f
+private const val GLOW_RELEASE_S = 0.45f
 private const val ONSET_DECAY_S = 0.08f
 
 /** Core → body → rim colors derived from the accent. */
 private class Palette(val core: Color, val body: Color, val rim: Color) {
-    fun at(t: Float): Color = if (t < 0.4f) lerp(core, body, t / 0.4f) else lerp(body, rim, (t - 0.4f) / 0.6f)
+    private val table = Array(33) { val t = it / 32f; if (t < 0.4f) lerp(core, body, t / 0.4f) else lerp(body, rim, (t - 0.4f) / 0.6f) }
+
+    fun at(t: Float): Color = table[(t * 32f).toInt()]
 
     companion object {
         fun from(accent: Color): Palette {
@@ -214,13 +265,3 @@ private class Palette(val core: Color, val body: Color, val rim: Color) {
     }
 }
 
-private fun smoothstep(x: Float): Float {
-    val t = x.coerceIn(0f, 1f)
-    return t * t * (3f - 2f * t)
-}
-
-/** Deterministic pseudo-random 0..1 per input. */
-private fun hash(n: Float): Float {
-    val v = sin(n * 127.1f + 311.7f) * 43758.547f
-    return v - floor(v)
-}

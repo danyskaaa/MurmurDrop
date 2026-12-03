@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -78,7 +79,9 @@ import com.example.voiceflow.ui.drop.Drop
 import com.example.voiceflow.ui.drop.DropIcon
 import com.example.voiceflow.ui.drop.DropText
 import com.example.voiceflow.ui.drop.LocalInk
+import com.example.voiceflow.ui.drop.dropRipple
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlinx.coroutines.launch
 
 /** How much of the idle bubble to show, based on what the user can type into right now. */
@@ -102,8 +105,8 @@ private val TimerWidth = 52.dp
 /** The strip and the particle field share this span between the two buttons. */
 private val VizWidth = 96.dp
 private val VizFieldHeight = 104.dp
-/** The dot field reaches under ✓ and ✕ (they are drawn on top), so dots radiate past the strip's ends. */
-private val VizFieldWidth = VizWidth + (ButtonGap + ButtonSize / 2) * 2
+/** The dot field runs under ✓ and ✕ (drawn on top) and 8dp past their outer edges, staying on screen. */
+private val VizFieldWidth = VizWidth + (ButtonGap + ButtonSize + 8.dp) * 2
 /** Where the strip starts: just past ✓'s edge (34dp). */
 private val StripStart = ButtonSize / 2 + ButtonGap
 /** Center of the strip, the field and the timer (82dp). */
@@ -121,6 +124,15 @@ private val DragDotSize = 12.dp
 private val BackdropWidth = VizFieldWidth - 16.dp
 private val BackdropHeight = 60.dp
 private val BackdropTint = Color(0xFF0B0B12)
+private val BackdropBand = Brush.verticalGradient(
+    0f to Color.Transparent,
+    0.22f to BackdropTint.copy(alpha = 0.3f),
+    0.5f to BackdropTint, // center line: opaque at full voice
+    0.78f to BackdropTint.copy(alpha = 0.3f),
+    1f to Color.Transparent,
+)
+private const val BACKDROP_COLUMNS = 36
+
 /** What is left of the backdrop in silence. */
 private const val BackdropQuietAlpha = 0.38f
 
@@ -294,6 +306,9 @@ private fun PrimaryCircle(
                 height = { mergeLerp(animatedSize, DragDotSize, merge()) },
             )
             .hitRegion()
+            // A ring spreads when recording starts and when ✓ is tapped.
+            .dropRipple(content == CircleContent.CONFIRM, accent)
+            .dropRipple(content == CircleContent.PROGRESS, accent)
             .graphicsLayer {
                 val m = merge()
                 // ✓ breathes with the voice, about its center (not while it is a line).
@@ -380,6 +395,7 @@ private fun BoxScope.RecordingStack(
     val knob = remember { Animatable(0f) } // ✕ swelling out of the strip's head, and its icon
     val timer = remember { Animatable(0f) }
     val panel = remember { Animatable(0f) }
+    val flowPhase = remember { mutableFloatStateOf(0f) }
     val energy = remember { mutableFloatStateOf(0f) } // written by the visualizer, read by the backdrop
     LaunchedEffect(expanded) {
         if (expanded) {
@@ -414,15 +430,20 @@ private fun BoxScope.RecordingStack(
                     compositingStrategy = CompositingStrategy.Offscreen
                 },
         ) {
-            drawRect(
-                Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    0.22f to BackdropTint.copy(alpha = 0.3f),
-                    0.5f to BackdropTint, // center line: opaque at full voice
-                    0.78f to BackdropTint.copy(alpha = 0.3f),
-                    1f to Color.Transparent,
-                ),
-            )
+            // Drawn in columns whose height and center roll with the dots' swells: water, not a bar.
+            val phase = flowPhase.floatValue
+            val swell = 0.05f + 0.13f * smoothstep(0f, 0.75f, energy.floatValue)
+            val column = size.width / BACKDROP_COLUMNS
+            for (i in 0 until BACKDROP_COLUMNS) {
+                // Whole-pixel edges: columns neither overlap nor leave gaps, so no seams.
+                val x = (i * column).roundToInt().toFloat()
+                val right = ((i + 1) * column).roundToInt().toFloat()
+                val t = i / (BACKDROP_COLUMNS - 1f)
+                withTransform({
+                    translate(top = size.height * 0.3f * swell * sin(t * 7f - phase * 0.8f))
+                    scale(1f, 1f - swell * (1f - sin(t * 11f + phase * 0.6f)), center)
+                }) { drawRect(BackdropBand, Offset(x, 0f), Size(right - x, size.height)) }
+            }
             drawRect(
                 Brush.horizontalGradient(
                     0f to Color.Transparent,
@@ -447,7 +468,7 @@ private fun BoxScope.RecordingStack(
                     val s = 0.8f + 0.2f * p
                     scaleX = s
                     scaleY = s
-                    transformOrigin = TransformOrigin(if (dir() > 0f) 1f else 0f, 0.5f)
+                    transformOrigin = TransformOrigin(if (dir() > 0f) 0.85f else 0.15f, 0.5f) // the center of ✓
                 },
         ) {
             DotMatrixVisualizer(
@@ -456,6 +477,7 @@ private fun BoxScope.RecordingStack(
                 spineLength = VizWidth,
                 spineThickness = StripHeight,
                 energy = energy,
+                flow = flowPhase,
                 modifier = Modifier.fillMaxSize(),
             )
         }

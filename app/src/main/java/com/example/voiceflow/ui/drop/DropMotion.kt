@@ -36,13 +36,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.unit.dp
+import kotlin.math.hypot
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.hypot
 
 /*
  * Motion: things land like a drop, with one soft settle and at most one ripple. Nothing here loops,
- * so an idle screen draws no frames. Everything follows the system's animation scale.
+ * so an idle screen draws no frames (ambient water is in Liquid.kt). Everything follows the system's animation scale.
  */
 
 /** The settle used by everything that lands, grows or is pressed. */
@@ -57,9 +57,15 @@ val DropExit: ExitTransition =
 /** Gives slightly under the finger and springs back. */
 fun Modifier.dropPress(source: InteractionSource, pressedScale: Float = 0.98f): Modifier = composed {
     val pressed by source.collectIsPressedAsState()
-    val scale = animateFloatAsState(if (pressed) pressedScale else 1f, settleSpring(), label = "press")
+    val squash = pressedScale < 0.97f
+    val scale = animateFloatAsState(
+        if (pressed) pressedScale else 1f,
+        if (squash) spring(dampingRatio = 0.45f, stiffness = 420f) else settleSpring(),
+        label = "press",
+    )
     graphicsLayer {
-        scaleX = scale.value
+        // Buttons keep their volume: pressed flatter, they spread a little, then wobble back.
+        scaleX = if (squash) 1f + (1f - scale.value) * 0.5f else scale.value
         scaleY = scale.value
     }
 }

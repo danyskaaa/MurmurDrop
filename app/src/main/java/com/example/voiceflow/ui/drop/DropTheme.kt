@@ -38,7 +38,7 @@ class DropColors(
     /** Page and the pool of blue at its top. */
     val page: Color,
     val pagePool: Color,
-    /** Cards: lit top, and the hint of blue gathering at the bottom. */
+    /** Cards are translucent: the page's blue shows through, more so towards the bottom. */
     val card: Color,
     val cardPool: Color,
     val rim: Color,
@@ -65,8 +65,8 @@ private val Daylight = DropColors(
     isLight = true,
     page = Color(0xFFEDF3FB),
     pagePool = Color(0xFFCFE1FA),
-    card = Color(0xFFFFFFFF),
-    cardPool = Color(0xFFF3F8FF),
+    card = Color(0xD9FFFFFF),
+    cardPool = Color(0xB8F1F7FF),
     rim = Color(0xFFFFFFFF),
     well = Color(0xFFE3ECF7),
     ink = Color(0xFF0D1B33),
@@ -88,8 +88,8 @@ private val Deep = DropColors(
     isLight = false,
     page = Color(0xFF08101E),
     pagePool = Color(0xFF12274A),
-    card = Color(0xFF17243A),
-    cardPool = Color(0xFF182B4A),
+    card = Color(0xD917243A),
+    cardPool = Color(0xB8183056),
     rim = Color(0x2EFFFFFF),
     well = Color(0xFF0D1728),
     ink = Color(0xFFE6EEF9),
