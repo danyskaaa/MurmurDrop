@@ -13,17 +13,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.voiceflow.ui.drop.DropTheme
 import com.example.voiceflow.ui.onboarding.OnboardingScreen
 import com.example.voiceflow.ui.settings.SettingsScreen
 import com.example.voiceflow.ui.settings.SettingsViewModel
-import com.example.voiceflow.ui.theme.MurmurDropTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            MurmurDropTheme {
+            DropTheme {
                 MurmurDropRoot()
             }
         }

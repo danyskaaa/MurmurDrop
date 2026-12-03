@@ -13,7 +13,6 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
@@ -37,15 +36,17 @@ import com.example.voiceflow.domain.model.AppSettings
 import com.example.voiceflow.domain.model.OverlayState
 import com.example.voiceflow.domain.model.PipelineResult
 import com.example.voiceflow.domain.model.StepFailure
+import com.example.voiceflow.domain.stats.UsageFormat
 import com.example.voiceflow.domain.text.LoudSpeech
+import com.example.voiceflow.ui.drop.Drop
+import com.example.voiceflow.ui.drop.DropTheme
 import com.example.voiceflow.ui.overlay.OverlayBubble
 import com.example.voiceflow.ui.overlay.OverlayPresentation
 import com.example.voiceflow.ui.overlay.OverlayWindow
 import com.example.voiceflow.ui.overlay.OverlayWindowSize
-import com.example.voiceflow.ui.theme.MurmurDropTheme
 import com.example.voiceflow.util.Permissions
 import com.example.voiceflow.util.copyToClipboard
-import com.example.voiceflow.domain.stats.UsageFormat
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -62,7 +63,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /**
  * Hosts the floating mic bubble and runs record -> process -> inject for each dictation.
@@ -190,12 +190,12 @@ class OverlayForegroundService : LifecycleService(), SavedStateRegistryOwner {
                 val currentPresentation by presentation.collectAsState()
                 val currentLevel by level.collectAsState()
                 val currentSettings by settings.collectAsState()
-                MurmurDropTheme {
+                DropTheme {
                     OverlayBubble(
                         state = currentState,
                         presentation = currentPresentation,
                         level = currentLevel,
-                        accent = currentSettings.accentColor?.let { Color(it) } ?: MaterialTheme.colorScheme.primary,
+                        accent = currentSettings.accentColor?.let { Color(it) } ?: Drop.colors.accent,
                         dockedRight = dockedRight,
                         dragging = dragging,
                         onMicClick = ::onMicClick,

@@ -4,7 +4,6 @@ import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -13,10 +12,6 @@ import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PowerSettingsNew
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +22,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
+import com.example.voiceflow.ui.drop.Drop
+import com.example.voiceflow.ui.drop.DropButton
+import com.example.voiceflow.ui.drop.DropButtonKind
+import com.example.voiceflow.ui.drop.DropIcon
+import com.example.voiceflow.ui.drop.DropText
 import com.example.voiceflow.util.PermissionState
 import com.example.voiceflow.util.Permissions
 import com.example.voiceflow.util.findActivity
@@ -43,6 +43,7 @@ fun PermissionsGroup(
     canStartService: Boolean,
     onServiceToggle: (Boolean) -> Unit,
     onPermissionResult: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     var micAsked by rememberSaveable { mutableStateOf(false) }
@@ -69,7 +70,7 @@ fun PermissionsGroup(
         }
     }
 
-    SettingsGroup(title = "Permissions & services") {
+    SettingsGroup(title = "Permissions & services", modifier = modifier) {
         item {
             PermissionRow(Icons.Outlined.Mic, "Microphone", permissions.microphone) {
                 requestRuntime(Manifest.permission.RECORD_AUDIO, micAsked, { micAsked = true }) {
@@ -97,17 +98,18 @@ fun PermissionsGroup(
                     context.startActivitySafely(Permissions.accessibilitySettingsIntent())
                 }
                 if (!permissions.accessibility && Permissions.notificationsRequired) {
-                    Text(
+                    DropText(
                         text = "Greyed out (\"Restricted setting\")? App info → ⋮ → Allow restricted settings.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = Drop.type.small,
+                        color = Drop.colors.inkSoft,
                         modifier = Modifier.padding(start = RowTextInset, end = RowPadding),
                     )
-                    TextButton(
+                    DropButton(
+                        "Open App info",
                         onClick = { context.startActivitySafely(Permissions.appDetailsIntent(context)) },
-                        contentPadding = PaddingValues(horizontal = 0.dp),
-                        modifier = Modifier.padding(start = RowTextInset, bottom = 4.dp),
-                    ) { Text("Open App info") }
+                        kind = DropButtonKind.Quiet,
+                        modifier = Modifier.padding(start = RowTextInset - 14.dp, bottom = 4.dp),
+                    )
                 }
             }
         }
@@ -133,16 +135,16 @@ private fun PermissionRow(icon: ImageVector, title: String, granted: Boolean, on
         icon = icon,
         title = title,
         subtitle = if (granted) "Allowed" else "Not allowed · tap to allow",
-        subtitleColor = if (granted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+        subtitleColor = if (granted) Drop.colors.inkSoft else Drop.colors.danger,
         onClick = if (granted) null else onGrant,
         trailing = if (granted) {
             null
         } else {
             {
-                Icon(
+                DropIcon(
                     Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = Drop.colors.inkSoft,
                 )
             }
         },

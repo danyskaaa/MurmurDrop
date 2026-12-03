@@ -3,12 +3,8 @@ package com.example.voiceflow.ui.overlay
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
-import kotlinx.coroutines.launch
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
@@ -18,27 +14,23 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -47,11 +39,8 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -60,29 +49,37 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.voiceflow.domain.model.OverlayState
+import com.example.voiceflow.ui.drop.Drop
+import com.example.voiceflow.ui.drop.DropIcon
+import com.example.voiceflow.ui.drop.DropText
+import com.example.voiceflow.ui.drop.LocalInk
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /** How much of the idle bubble to show, based on what the user can type into right now. */
 enum class OverlayPresentation { HIDDEN, DOT, FULL }
@@ -252,15 +249,15 @@ fun OverlayBubble(
                 is OverlayState.Error -> MessagePill(
                     icon = Icons.Rounded.ErrorOutline,
                     message = message.message,
-                    container = MaterialTheme.colorScheme.errorContainer,
-                    content = MaterialTheme.colorScheme.onErrorContainer,
+                    container = Drop.colors.dangerWash,
+                    content = Drop.colors.onDangerWash,
                     onClick = onDismissMessage,
                 )
                 is OverlayState.Done -> MessagePill(
                     icon = Icons.Rounded.CheckCircle,
                     message = message.message,
-                    container = MaterialTheme.colorScheme.primaryContainer,
-                    content = MaterialTheme.colorScheme.onPrimaryContainer,
+                    container = Drop.colors.wash,
+                    content = Drop.colors.onWash,
                     onClick = onDismissMessage,
                 )
                 else -> Unit
@@ -343,8 +340,8 @@ private fun PrimaryCircle(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 when (kind) {
                     CircleContent.NONE, CircleContent.PROGRESS -> Unit // the star is the button's own shape
-                    CircleContent.MIC -> Icon(Icons.Rounded.Mic, contentDescription = "Start dictation", tint = onColor(accent), modifier = iconModifier(26.dp))
-                    CircleContent.CONFIRM -> Icon(Icons.Rounded.Check, contentDescription = "Finish and insert", tint = onColor(accent), modifier = iconModifier(26.dp))
+                    CircleContent.MIC -> DropIcon(Icons.Rounded.Mic, contentDescription = "Start dictation", tint = onColor(accent), modifier = iconModifier(26.dp))
+                    CircleContent.CONFIRM -> DropIcon(Icons.Rounded.Check, contentDescription = "Finish and insert", tint = onColor(accent), modifier = iconModifier(26.dp))
                 }
             }
         }
@@ -515,12 +512,13 @@ private fun BoxScope.RecordingStack(
                     val color = androidx.compose.ui.graphics.lerp(StripFill, accent, merge().coerceIn(0f, 1f))
                     cancelPath.setClover(size, roundness = merge().coerceIn(0f, 1f))
                     drawPath(cancelPath, color, alpha = StripAlpha)
+                    drawPath(cancelPath, TopLight, alpha = 0.12f * (1f - merge().coerceIn(0f, 1f)))
                 }
                 .clip(CloverShape)
                 .clickable(enabled = expanded, role = Role.Button, onClickLabel = "Cancel recording", onClick = onCancel),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
+            DropIcon(
                 Icons.Rounded.Close,
                 contentDescription = "Cancel recording",
                 tint = Color.White,
@@ -564,13 +562,15 @@ private fun ElapsedTimer(active: Boolean, startedAt: Long) {
             kotlinx.coroutines.delay(250)
         }
     }
-    Text(
+    DropText(
         text = formatElapsed(elapsedMs),
-        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum", fontSize = 12.sp, lineHeight = 14.sp),
+        style = Drop.type.tiny.copy(fontFeatureSettings = "tnum", fontSize = 12.sp, lineHeight = 14.sp),
         color = Color.White,
         maxLines = 1,
     )
 }
+
+private val MessageShape = RoundedCornerShape(26.dp, 10.dp, 26.dp, 26.dp)
 
 @Composable
 private fun MessagePill(
@@ -580,23 +580,23 @@ private fun MessagePill(
     content: Color,
     onClick: () -> Unit,
 ) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(28.dp),
-        color = container,
-        contentColor = content,
-        shadowElevation = 4.dp,
-        modifier = Modifier.padding(vertical = 6.dp).hitRegion(),
-    ) {
+    CompositionLocalProvider(LocalInk provides content) {
         Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            Modifier
+                .padding(vertical = 6.dp)
+                .hitRegion()
+                .shadow(4.dp, MessageShape)
+                .clip(MessageShape)
+                .background(Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(container, Color.White, 0.12f), container)))
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            DropIcon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
-            Text(
+            DropText(
                 text = message,
-                style = MaterialTheme.typography.labelLarge,
+                style = Drop.type.label,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 160.dp), // keeps the pill inside the 232dp window

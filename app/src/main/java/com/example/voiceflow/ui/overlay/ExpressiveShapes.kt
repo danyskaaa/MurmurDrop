@@ -8,6 +8,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -19,6 +20,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
@@ -36,7 +38,7 @@ import kotlin.math.max
 import kotlin.math.sin
 
 /**
- * Material 3 Expressive style blob: r(θ) = 1 + depth·cos(lobes·(θ − phase)), smooth everywhere,
+ * Soft lobed blob: r(θ) = 1 + depth·cos(lobes·(θ − phase)), smooth everywhere,
  * scaled so its widest point touches [size] (times [fill]). Depth 0 is exactly a circle, so it can morph to one.
  */
 internal fun Path.setLobed(size: Size, lobes: Int, depth: Float, phase: Float, fill: Float = 1f) {
@@ -116,9 +118,15 @@ internal fun MorphingButtonBody(star: Boolean, color: Color, elevation: Dp, modi
             .drawBehind {
                 path.setLobed(size, STAR_LOBES, depth.value.coerceAtLeast(0f), phase = 0f)
                 drawPath(path, color)
+                // Light from above, like on a drop. Gone once it is a star, so it never spins.
+                val calm = 1f - (depth.value / STAR_DEPTH).coerceIn(0f, 1f)
+                if (calm > 0f) drawPath(path, TopLight, alpha = 0.22f * calm * color.alpha)
             },
     )
 }
+
+/** Soft light on the upper part of a button. */
+internal val TopLight = Brush.verticalGradient(0f to Color.White, 0.55f to Color.Transparent)
 
 private const val SEGMENTS = 180
 private const val STEP = (2.0 * PI / SEGMENTS).toFloat()

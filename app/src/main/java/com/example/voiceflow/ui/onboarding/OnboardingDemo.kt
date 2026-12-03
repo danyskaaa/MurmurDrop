@@ -31,18 +31,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -51,10 +52,13 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.voiceflow.ui.drop.Drop
+import com.example.voiceflow.ui.drop.DropCard
+import com.example.voiceflow.ui.drop.DropIcon
+import com.example.voiceflow.ui.drop.DropText
 import com.example.voiceflow.ui.overlay.CloverShape
 import com.example.voiceflow.ui.overlay.DotMatrixVisualizer
 import com.example.voiceflow.ui.overlay.MorphingButtonBody
-import com.example.voiceflow.ui.settings.cardColor
 import kotlin.math.abs
 import kotlin.math.sin
 
@@ -100,7 +104,7 @@ internal fun DictationDemo(modifier: Modifier = Modifier) {
     val time = { if (animationsOff) LOOP_S - 1.5f else clock.value }
     val stage by remember { derivedStateOf { stageAt(time()) } }
     val seconds by remember { derivedStateOf { (time() - MIC_TAP).toInt().coerceIn(0, 59) } }
-    val colors = MaterialTheme.colorScheme
+    val colors = Drop.colors
 
     Column(
         modifier.clearAndSetSemantics {
@@ -108,14 +112,14 @@ internal fun DictationDemo(modifier: Modifier = Modifier) {
         },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Surface(shape = RoundedCornerShape(32.dp), color = cardColor(), modifier = Modifier.fillMaxWidth()) {
+        DropCard {
             Box(Modifier.fillMaxWidth().height(296.dp).padding(16.dp)) {
-                Text(
+                DropText(
                     "When are we meeting?",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSecondaryContainer,
+                    style = Drop.type.note,
+                    color = colors.onMist,
                     modifier = Modifier
-                        .background(colors.secondaryContainer, RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp))
+                        .background(colors.mist, RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp))
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                 )
                 SpokenLine(time, Modifier.align(Alignment.TopEnd).padding(top = 52.dp))
@@ -132,10 +136,10 @@ internal fun DictationDemo(modifier: Modifier = Modifier) {
             label = "caption",
             modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
         ) {
-            Text(
+            DropText(
                 it.caption,
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.primary,
+                style = Drop.type.heading,
+                color = colors.accent,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -154,10 +158,10 @@ private fun SpokenLine(time: () -> Float, modifier: Modifier) {
             if (t < MIC_TAP + 0.5f || t >= DROP_AT) 0 else ((t - MIC_TAP - 0.5f) / 0.33f).toInt().coerceIn(0, SPOKEN.size)
         }
     }
-    Text(
+    DropText(
         text = if (count == 0) "" else "“" + SPOKEN.take(count).joinToString(" ") + (if (count == SPOKEN.size) "”" else "…"),
-        style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = Drop.type.note.copy(fontStyle = FontStyle.Italic),
+        color = Drop.colors.inkSoft,
         textAlign = TextAlign.End,
         maxLines = 2,
         modifier = modifier.widthIn(max = 220.dp),
@@ -166,7 +170,7 @@ private fun SpokenLine(time: () -> Float, modifier: Modifier) {
 
 @Composable
 private fun BoxScope.DemoOverlay(stage: DemoStage, time: () -> Float, seconds: Int) {
-    val colors = MaterialTheme.colorScheme
+    val colors = Drop.colors
     val recording = stage == DemoStage.RECORDING || stage == DemoStage.CONFIRM
     // 0 = only the button, 1 = the whole recording bar.
     val open = { smooth(MIC_TAP, MIC_TAP + 0.5f, time()) * (1f - smooth(CONFIRM_TAP, CONFIRM_TAP + 0.35f, time())) }
@@ -192,7 +196,7 @@ private fun BoxScope.DemoOverlay(stage: DemoStage, time: () -> Float, seconds: I
             if (recording) {
                 DotMatrixVisualizer(
                     level = { voice(time()) },
-                    accent = colors.primary,
+                    accent = colors.accent,
                     spineLength = 96.dp,
                     spineThickness = 20.dp,
                     modifier = Modifier.align(Alignment.CenterEnd).offset(x = (-32).dp).size(164.dp, 104.dp),
@@ -206,7 +210,7 @@ private fun BoxScope.DemoOverlay(stage: DemoStage, time: () -> Float, seconds: I
                     .background(StripColor, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("0:" + seconds.toString().padStart(2, '0'), style = MaterialTheme.typography.labelSmall, color = Color.White)
+                DropText("0:" + seconds.toString().padStart(2, '0'), style = Drop.type.tiny, color = Color.White)
             }
             Box(
                 Modifier
@@ -216,7 +220,7 @@ private fun BoxScope.DemoOverlay(stage: DemoStage, time: () -> Float, seconds: I
                     .background(StripColor, CloverShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
+                DropIcon(Icons.Rounded.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
             }
         }
         // Mic, ✓ and star share one spot (center 32dp from the edge).
@@ -233,7 +237,7 @@ private fun BoxScope.DemoOverlay(stage: DemoStage, time: () -> Float, seconds: I
         ) {
             MorphingButtonBody(
                 star = stage == DemoStage.PROCESSING,
-                color = colors.primary,
+                color = colors.accent,
                 elevation = 3.dp,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -249,15 +253,15 @@ private fun BoxScope.DemoOverlay(stage: DemoStage, time: () -> Float, seconds: I
             ) { icon ->
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     when (icon) {
-                        0 -> Icon(Icons.Rounded.Mic, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(26.dp))
-                        1 -> Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(26.dp))
+                        0 -> DropIcon(Icons.Rounded.Mic, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(26.dp))
+                        1 -> DropIcon(Icons.Rounded.Check, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(26.dp))
                         else -> Unit // the button itself is the star
                     }
                 }
             }
         }
         // Finger taps: a ring expanding from the button.
-        val ring = colors.primary
+        val ring = colors.accent
         Canvas(Modifier.align(Alignment.CenterEnd).offset(x = (-4).dp).size(56.dp)) {
             for (tap in floatArrayOf(MIC_TAP, CONFIRM_TAP)) {
                 val p = (time() - (tap - 0.15f)) / 0.6f
@@ -269,20 +273,35 @@ private fun BoxScope.DemoOverlay(stage: DemoStage, time: () -> Float, seconds: I
 
 @Composable
 private fun MessageField(stage: DemoStage, time: () -> Float, modifier: Modifier) {
-    val colors = MaterialTheme.colorScheme
+    val colors = Drop.colors
     Box(
         modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .background(colors.surfaceContainerHighest, CircleShape)
+            // The text lands like a drop: one ring spreads from the field.
+            .drawBehind {
+                val p = (time() - DROP_AT - 0.15f) / 0.7f
+                if (p in 0f..1f) {
+                    val grow = 7.dp.toPx() * p
+                    drawRoundRect(
+                        colors.accent,
+                        topLeft = Offset(-grow, -grow),
+                        size = Size(size.width + 2 * grow, size.height + 2 * grow),
+                        cornerRadius = CornerRadius(size.height / 2f + grow),
+                        alpha = 0.45f * (1f - p),
+                        style = Stroke(2.dp.toPx()),
+                    )
+                }
+            }
+            .background(colors.well, CircleShape)
             .padding(horizontal = 18.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         if (stage == DemoStage.DONE) {
-            Text(
+            DropText(
                 "Let's meet at five tomorrow.",
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                color = colors.onSurface,
+                style = Drop.type.body.copy(fontWeight = FontWeight.Medium),
+                color = colors.ink,
                 maxLines = 1,
                 modifier = Modifier.graphicsLayer {
                     // Drops in from above with a small settle, fades before the loop restarts.
@@ -293,7 +312,7 @@ private fun MessageField(stage: DemoStage, time: () -> Float, modifier: Modifier
                 },
             )
         } else {
-            Text("Message", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+            DropText("Message", style = Drop.type.body, color = colors.inkSoft)
         }
     }
 }

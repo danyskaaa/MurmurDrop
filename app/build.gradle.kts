@@ -19,8 +19,8 @@ android {
         applicationId = "com.example.voiceflow"
         minSdk = 26
         targetSdk = 35
-        versionCode = 31
-        versionName = "0.20.0"
+        versionCode = 32
+        versionName = "0.21.0"
         buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
     }
 
@@ -64,13 +64,13 @@ dependencies {
     implementation(libs.androidx.lifecycle.service)
     implementation(libs.androidx.savedstate.ktx)
 
-    // Compose + Material 3
+    // Compose (own "Drop" design system in ui/drop, no Material components)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
-    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material.icons.extended)
     debugImplementation(libs.androidx.compose.ui.tooling)
 

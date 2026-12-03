@@ -29,12 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,11 +45,18 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.example.voiceflow.ui.drop.Drop
+import com.example.voiceflow.ui.drop.DropButton
+import com.example.voiceflow.ui.drop.DropButtonKind
+import com.example.voiceflow.ui.drop.DropMark
+import com.example.voiceflow.ui.drop.DropPillShape
+import com.example.voiceflow.ui.drop.DropText
+import com.example.voiceflow.ui.drop.dropPage
+import com.example.voiceflow.ui.drop.settleSpring
 import com.example.voiceflow.ui.settings.SettingsViewModel
-import com.example.voiceflow.ui.settings.pageColor
+import kotlin.math.absoluteValue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.absoluteValue
 
 private const val STEP_COUNT = 4
 internal const val STEP_PERMISSIONS = 1
@@ -95,7 +97,7 @@ fun OnboardingScreen(viewModel: SettingsViewModel, replay: Boolean, onDone: () -
     Column(
         Modifier
             .fillMaxSize()
-            .background(pageColor())
+            .dropPage()
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding(),
@@ -104,9 +106,11 @@ fun OnboardingScreen(viewModel: SettingsViewModel, replay: Boolean, onDone: () -
             Modifier.fillMaxWidth().height(56.dp).padding(start = 24.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("MurmurDrop", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            DropMark(Modifier.size(14.dp, 20.dp))
+            Spacer(Modifier.width(8.dp))
+            DropText("MurmurDrop", style = Drop.type.heading, color = Drop.colors.inkSoft)
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = onDone) { Text(if (replay) "Close" else "Skip") }
+            DropButton(if (replay) "Close" else "Skip", onClick = onDone, kind = DropButtonKind.Quiet)
         }
 
         HorizontalPager(state = pager, modifier = Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.Top) { page ->
@@ -139,16 +143,16 @@ fun OnboardingScreen(viewModel: SettingsViewModel, replay: Boolean, onDone: () -
             PageDots(pager.currentPage)
             Spacer(Modifier.weight(1f))
             AnimatedVisibility(visible = pager.currentPage > 0, enter = fadeIn(), exit = fadeOut()) {
-                TextButton(onClick = { goTo(pager.currentPage - 1) }) { Text("Back") }
+                DropButton("Back", onClick = { goTo(pager.currentPage - 1) }, kind = DropButtonKind.Quiet)
             }
             Spacer(Modifier.width(8.dp))
             val last = pager.currentPage == STEP_COUNT - 1
-            Button(
+            DropButton(
                 onClick = { if (last) onDone() else goTo(pager.currentPage + 1) },
                 modifier = Modifier.height(48.dp),
             ) {
                 AnimatedContent(last, transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(90)) }, label = "next") {
-                    Text(if (it) "Finish" else "Next")
+                    DropText(if (it) "Finish" else "Next", style = Drop.type.label)
                 }
             }
         }
@@ -162,12 +166,12 @@ private fun PageDots(current: Int) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         repeat(STEP_COUNT) { i ->
-            val width by animateDpAsState(if (i == current) 24.dp else 8.dp, spring(dampingRatio = 0.8f, stiffness = 400f), label = "dot")
+            val width by animateDpAsState(if (i == current) 24.dp else 8.dp, settleSpring(), label = "dot")
             val color by animateColorAsState(
-                if (i == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                if (i == current) Drop.colors.accent else Drop.colors.line,
                 label = "dotColor",
             )
-            Box(Modifier.size(width, 8.dp).background(color, CircleShape))
+            Box(Modifier.size(width.coerceAtLeast(8.dp), 8.dp).background(color, DropPillShape))
         }
     }
 }

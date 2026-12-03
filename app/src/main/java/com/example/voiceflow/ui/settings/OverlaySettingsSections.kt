@@ -1,10 +1,8 @@
 package com.example.voiceflow.ui.settings
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,16 +18,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +37,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.example.voiceflow.ui.drop.Drop
+import com.example.voiceflow.ui.drop.DropEnter
+import com.example.voiceflow.ui.drop.DropExit
+import com.example.voiceflow.ui.drop.DropIcon
+import com.example.voiceflow.ui.drop.DropSlider
+import com.example.voiceflow.ui.drop.DropText
+import com.example.voiceflow.ui.drop.TeardropShape
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
@@ -64,7 +65,7 @@ private val AccentPresets: List<Pair<String, Int?>> = listOf(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun OverlayGroup(selected: Int?, onSelect: (Int?) -> Unit) {
-    val themeColor = MaterialTheme.colorScheme.primary
+    val themeColor = Drop.colors.accent
     val selectedName = AccentPresets.firstOrNull { it.second == selected }?.first ?: "Custom"
     val accent = selected?.let { Color(it) } ?: themeColor
 
@@ -84,7 +85,7 @@ internal fun OverlayGroup(selected: Int?, onSelect: (Int?) -> Unit) {
                 subtitle = "$selectedName · mic button and visualizer",
                 expanded = expanded,
                 onExpandedChange = { expanded = it },
-                trailingExtra = { Box(Modifier.size(20.dp).background(accent, CircleShape)) },
+                trailingExtra = { Box(Modifier.size(22.dp).background(accent, TeardropShape)) },
             ) {
                 DotPreview(accent, Modifier.fillMaxWidth().height(32.dp))
                 Spacer(Modifier.height(4.dp))
@@ -95,23 +96,26 @@ internal fun OverlayGroup(selected: Int?, onSelect: (Int?) -> Unit) {
                     AccentPresets.forEach { (name, argb) ->
                         val color = argb?.let { Color(it) } ?: themeColor
                         val isSelected = argb == selected
+                        // The chosen color settles from a circle into a drop.
+                        val corner by animateIntAsState(if (isSelected) 20 else 50, tween(220), label = "swatch")
+                        val shape = RoundedCornerShape(50, corner, 50, 50)
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
-                                .clip(CircleShape)
+                                .clip(shape)
                                 .background(color)
                                 .border(
                                     width = if (isSelected) 3.dp else 0.dp,
-                                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
-                                    shape = CircleShape,
+                                    color = if (isSelected) Drop.colors.ink else Color.Transparent,
+                                    shape = shape,
                                 )
                                 .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(argb) }),
                             contentAlignment = Alignment.Center,
                         ) {
                             val tint = if (color.luminance() > 0.55f) Color.Black else Color.White
                             when {
-                                isSelected -> Icon(Icons.Rounded.Check, contentDescription = "$name (selected)", tint = tint)
-                                argb == null -> Icon(Icons.Outlined.Palette, contentDescription = name, tint = tint, modifier = Modifier.size(18.dp))
+                                isSelected -> DropIcon(Icons.Rounded.Check, contentDescription = "$name (selected)", tint = tint)
+                                argb == null -> DropIcon(Icons.Outlined.Palette, contentDescription = name, tint = tint, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -161,21 +165,21 @@ internal fun LoudCapsRows(
         checked = enabled,
         onCheckedChange = onEnabledChange,
     )
-    AnimatedVisibility(visible = enabled, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+    AnimatedVisibility(visible = enabled, enter = DropEnter, exit = DropExit) {
         Column(Modifier.fillMaxWidth().padding(start = RowTextInset, end = RowPadding, bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Sensitivity", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                Text(
+                DropText("Sensitivity", style = Drop.type.label, modifier = Modifier.weight(1f))
+                DropText(
                     "${(sensitivity * 100).toInt()}%",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
+                    style = Drop.type.label,
+                    color = Drop.colors.accent,
                 )
             }
-            Slider(value = sensitivity, onValueChange = onSensitivityChange)
+            DropSlider(sensitivity, onSensitivityChange, label = "Sensitivity")
             Row(Modifier.fillMaxWidth()) {
-                Text("Only shouting", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                DropText("Only shouting", style = Drop.type.tiny, color = Drop.colors.inkSoft)
                 Spacer(Modifier.weight(1f))
-                Text("Any emphasis", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                DropText("Any emphasis", style = Drop.type.tiny, color = Drop.colors.inkSoft)
             }
         }
     }
