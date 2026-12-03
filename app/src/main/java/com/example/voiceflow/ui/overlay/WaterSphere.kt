@@ -280,7 +280,7 @@ private fun DrawScope.drawSphere(m: SphereMotion, c: Offset, whole: Float, scale
             given += Droplets.SIZE[i] * Droplets.SIZE[i] * out
         }
     }
-    val r = whole * sqrt(1f - 0.55f * given.coerceAtMost(0.8f))
+    val r = whole * sqrt(1f - 0.9f * given.coerceAtMost(0.8f))
 
     // Outline: almost a perfect ball, trembling slightly with the voice; nine turning lobes while processing.
     val body = paths.body
@@ -289,7 +289,7 @@ private fun DrawScope.drawSphere(m: SphereMotion, c: Offset, whole: Float, scale
         1f + (0.005f + 0.014f * lv) * sin(3 * a + t * 2.1f) + (0.004f + 0.012f * lv) * sin(5 * a - t * 2.9f) + 0.022f * pr * (cos(9 * (a - t * 0.9f)) - 1f)
         )
     if (split) {
-        paths.contour.trace(r, { dx, dy -> shape(atan2(dy, dx)) }, paths.dropX, paths.dropY, paths.dropR, Droplets.COUNT, whole * 0.42f, whole * 0.075f) { px, py, n ->
+        paths.contour.trace(r, { dx, dy -> shape(atan2(dy, dx)) }, paths.dropX, paths.dropY, paths.dropR, Droplets.COUNT, whole * 0.26f, whole * 0.06f) { px, py, n ->
             // Through the middles of the grid's corners, rounding them.
             body.moveTo(c.x + (px[n - 1] + px[0]) / 2f, c.y + (py[n - 1] + py[0]) / 2f)
             for (i in 0 until n) {
@@ -432,7 +432,27 @@ private fun DrawScope.drawSphere(m: SphereMotion, c: Offset, whole: Float, scale
         for (k in 0 until 12) band(0.24f - 0.0185f * k + 0.01f * lv, lerp(light, Color.White, k / 12f), 0.055f + 0.006f * k, 0.015f)
     }
     // The outside melts into the screen: the contour itself is erased, less and less inwards.
-    for (k in 1..FEATHER) drawPath(body, Color.Black, alpha = 0.2f, style = Stroke(r * 0.022f * k), blendMode = BlendMode.DstOut)
+    // Narrower on small lobes, or nothing would be left of them.
+    val feather = 0.022f * (1f - 0.45f * m.droplets.parted)
+    for (k in 1..FEATHER) drawPath(body, Color.Black, alpha = 0.2f, style = Stroke(whole * feather * k), blendMode = BlendMode.DstOut)
+    // The tiny drops, too small for an outline: soft beads of the same water.
+    if (split) {
+        for (i in Droplets.COUNT until Droplets.ALL) {
+            val shown = smooth((m.droplets.parted - 0.35f) / 0.5f)
+            if (shown <= 0f) continue
+            val size = whole * Droplets.SIZE[i] * (0.4f + 0.6f * shown)
+            val at = Offset(c.x + m.droplets.x[i] * scale, c.y + m.droplets.y[i] * scale)
+            drawCircle(
+                Brush.radialGradient(
+                    0f to lerp(tint, Color.White, 0.25f).copy(alpha = 0.6f * shown),
+                    0.6f to tint.copy(alpha = 0.5f * shown),
+                    1f to tint.copy(alpha = 0f),
+                    center = at, radius = size * 1.25f,
+                ),
+                size * 1.25f, at,
+            )
+        }
+    }
     // Silence running out: an arc of light closes around the rim before it confirms by itself.
     if (silence > 0f) {
         drawArc(

@@ -32,7 +32,7 @@
 | | |
 | --- | --- |
 | **Works in any app** | In a text field the bubble is a mic button; everywhere else it shrinks to a dot you can ignore. |
-| **Shows it's listening** | One clear drop of glass that bends the screen behind it, with a glowing horizon, with the timer under it, ripples with your voice, and throws off droplets that merge back while you drag it. Room noise keeps it calm. |
+| **Shows it's listening** | One clear drop of glass that bends the screen behind it, with a glowing horizon, with the timer under it, ripples with your voice, and parts into a few lobes that merge back when you drag it. Room noise keeps it calm. |
 | **Cleans up what you said** | Ums go, punctuation appears, and your custom vocabulary is spelled right. |
 | **Keeps your emphasis** | Say a word noticeably louder and it comes back in CAPS. |
 | **Drops text in place** | The accessibility service inserts it into the focused field. If a field refuses, it's on your clipboard. |

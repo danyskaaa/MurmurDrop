@@ -5,16 +5,25 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * The small droplets a moving drop throws off. At rest they all lie inside the drop, where they
- * can't be told from it; each hangs on it by its own soft spring, so speed pulls them out behind
- * and sideways, and slowing down brings them home. Positions are relative to the drop's center,
- * in px; [unit] is px per dp.
+ * A moving drop parts into a few rounded lobes, lying close behind it with thin gaps between, and a
+ * few tiny drops around them. How far they part follows the speed; slow moves keep one drop, and
+ * stopping brings everything home. Always the same calm arrangement, turned to trail the movement.
+ * Positions are relative to the drop's center, in px; [unit] is px per dp. The first [COUNT] are
+ * lobes (part of the drop's outline), the rest tiny.
  */
 internal class Droplets {
-    val x = FloatArray(COUNT)
-    val y = FloatArray(COUNT)
-    private val vx = FloatArray(COUNT)
-    private val vy = FloatArray(COUNT)
+    val x = FloatArray(ALL)
+    val y = FloatArray(ALL)
+    private val vx = FloatArray(ALL)
+    private val vy = FloatArray(ALL)
+
+    /** 0 = one drop, 1 = fully parted. */
+    var parted = 0f
+        private set
+
+    /** Where behind is: a vector that turns and shortens smoothly, so a change of direction never snaps. */
+    private var backX = 0f
+    private var backY = 0f
 
     /** Nothing sticks out or moves. */
     var gathered = true
@@ -25,57 +34,60 @@ internal class Droplets {
         y.fill(0f)
         vx.fill(0f)
         vy.fill(0f)
+        parted = 0f
+        backX = 0f
+        backY = 0f
         gathered = true
     }
 
     /** One small time step; ([mx], [my]) is the drop's speed on the screen in px/s, [t] its flow. */
     fun step(h: Float, mx: Float, my: Float, t: Float, unit: Float) {
         val speed = hypot(mx, my)
-        if (gathered && speed < 20f * unit) return
-        // Very fast drags pull no further than the window reaches.
-        val ease = 1f / (1f + speed / (1100f * unit))
-        val px = mx * ease
-        val py = my * ease
-        val scatter = (speed / (900f * unit)).coerceAtMost(1f) * 52f * unit
-        val nx = if (speed > 1f) -my / speed else 0f
-        val ny = if (speed > 1f) mx / speed else 0f
-        var still = true
-        for (i in 0 until COUNT) {
-            val lag = LAG[i]
-            // Lags the drop by lag x speed while it moves steadily, returns without ringing.
-            val k = (2f * DAMPING / lag).let { it * it }
-            val c = 2f * DAMPING * sqrt(k)
-            val side = SIDE[i] * scatter * (1f + 0.25f * sin(t * 3f + i * 2.1f))
-            // Surface tension: near the drop the pull home grows.
-            val out = hypot(x[i], y[i])
-            val tension = if (out < 70f * unit) 1.35f else 1f
-            vx[i] += (-k * tension * (x[i] - nx * side) - c * vx[i]) * h
-            vy[i] += (-k * tension * (y[i] - ny * side) - c * vy[i]) * h
-            // Their own speed is measured on the screen, their place from the moving drop.
-            x[i] += (vx[i] - px) * h
-            y[i] += (vy[i] - py) * h
-            val reach = hypot(x[i], y[i])
-            val limit = REACH_DP * unit * (0.78f + 0.22f * (i * 0.618f % 1f))
-            if (reach > limit) {
-                x[i] *= limit / reach
-                y[i] *= limit / reach
-            }
-            if (reach > 1f * unit || hypot(vx[i], vy[i]) > 10f * unit) still = false
+        if (gathered && speed < SLOW_DP_S * unit) return
+        val u = ((speed / unit - SLOW_DP_S) / (FAST_DP_S - SLOW_DP_S)).coerceIn(0f, 1f)
+        val goal = u * u * (3f - 2f * u)
+        // It takes some way to part, and a little longer to flow together.
+        parted += (goal - parted) * minOf(1f, (if (goal > parted) 7f else 4.5f) * h)
+        if (speed > SLOW_DP_S * unit) {
+            val turn = minOf(1f, 9f * h)
+            backX += (-mx / speed - backX) * turn
+            backY += (-my / speed - backY) * turn
         }
-        if (still && speed < 20f * unit) reset() else gathered = false
+        val full = RADIUS_DP * unit
+        var still = true
+        for (i in 0 until ALL) {
+            val breathe = 1f + 0.04f * sin(t * 2.2f + i * 1.7f)
+            val along = ALONG[i] * breathe
+            val across = ACROSS[i] * breathe
+            val tx = (backX * along - backY * across) * parted * full
+            val ty = (backY * along + backX * across) * parted * full
+            val k = STIFFNESS[i]
+            val c = 2f * sqrt(k)
+            vx[i] += (-k * (x[i] - tx) - c * vx[i]) * h
+            vy[i] += (-k * (y[i] - ty) - c * vy[i]) * h
+            x[i] += vx[i] * h
+            y[i] += vy[i] * h
+            if (hypot(x[i], y[i]) > 1f * unit || hypot(vx[i], vy[i]) > 10f * unit) still = false
+        }
+        if (still && goal == 0f && parted < 0.02f) reset() else gathered = false
     }
 
     companion object {
-        const val COUNT = 7
-        const val REACH_DP = 122f
-        private const val DAMPING = 0.85f
+        const val COUNT = 3
+        const val ALL = 6
+        private const val RADIUS_DP = 58f
+        private const val SLOW_DP_S = 180f
+        private const val FAST_DP_S = 950f
 
         /** Radii as parts of the drop's. */
-        val SIZE = floatArrayOf(0.36f, 0.31f, 0.28f, 0.33f, 0.25f, 0.23f, 0.29f)
+        val SIZE = floatArrayOf(0.5f, 0.4f, 0.25f, 0.085f, 0.07f, 0.06f)
 
-        /** Seconds each lags behind. */
-        private val LAG = floatArrayOf(0.1f, 0.15f, 0.21f, 0.125f, 0.19f, 0.23f, 0.17f)
-        private val SIDE = floatArrayOf(0.15f, -0.55f, 0.35f, 0.75f, -0.9f, -0.15f, 1f)
+        /** Where they lie when fully parted, behind the drop and to its side, in its radii. */
+        private val ALONG = floatArrayOf(1.12f, 0.9f, 1.62f, 0.2f, 1.86f, 0.5f)
+        private val ACROSS = floatArrayOf(-0.5f, 0.78f, 0.26f, -1.04f, -0.36f, 1.3f)
+
+        /** Small ones follow a little quicker. */
+        private val STIFFNESS = floatArrayOf(150f, 190f, 130f, 240f, 120f, 210f)
     }
 }
 

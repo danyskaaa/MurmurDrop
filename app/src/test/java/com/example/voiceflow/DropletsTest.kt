@@ -5,30 +5,33 @@ import com.example.voiceflow.ui.overlay.LiquidContour
 import kotlin.math.abs
 import kotlin.math.hypot
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DropletsTest {
     private fun Droplets.run(seconds: Float, vx: Float, vy: Float) = repeat((seconds / 0.004f).toInt()) { step(0.004f, vx, vy, it * 0.004f, 1f) }
 
+    private fun outside(d: Droplets) = (0 until Droplets.COUNT).count { hypot(d.x[it], d.y[it]) > 58f }
+
     @Test
-    fun droplets_trail_a_moving_drop_and_come_home() {
+    fun lobes_trail_a_fast_drop_and_come_home() {
         val d = Droplets()
-        d.run(0.5f, 900f, 0f)
-        assertFalse(d.gathered)
-        assertTrue("they trail behind", d.x.average() < -50.0)
-        assertTrue("they leave the drop", d.x.indices.count { hypot(d.x[it], d.y[it]) > 75f } >= 3)
-        assertTrue("within reach", d.x.indices.all { hypot(d.x[it], d.y[it]) <= Droplets.REACH_DP + 0.5f })
-        d.run(1.2f, 0f, 0f)
+        d.run(0.8f, 1000f, 0f)
+        assertTrue("all lobes part", outside(d) == Droplets.COUNT)
+        assertTrue("they trail behind", (0 until Droplets.COUNT).all { d.x[it] < 0f })
+        assertTrue("within the window", d.x.indices.all { hypot(d.x[it], d.y[it]) < 125f })
+        d.run(2f, 0f, 0f)
         assertTrue("all home", d.gathered)
     }
 
     @Test
-    fun slow_moves_keep_one_drop() {
-        val d = Droplets()
-        d.run(1f, 120f, 60f)
-        assertTrue(d.x.indices.all { hypot(d.x[it], d.y[it]) + Droplets.SIZE[it] * 58f < 70f })
+    fun parting_grows_with_speed() {
+        fun reach(speed: Float) = Droplets().let { d ->
+            d.run(1f, speed, 0f)
+            hypot(d.x[0], d.y[0])
+        }
+        assertEquals(0f, reach(150f), 0f)
+        assertTrue(reach(400f) < reach(650f) && reach(650f) < reach(950f))
     }
 
     private fun loops(x: Float): Int {
