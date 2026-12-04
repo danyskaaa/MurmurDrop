@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DropletsTest {
-    private fun Droplets.run(seconds: Float, vx: Float, vy: Float) = repeat((seconds / 0.004f).toInt()) { step(0.004f, vx, vy, it * 0.004f, 1f) }
+    private fun Droplets.run(seconds: Float, vx: Float, vy: Float, linger: Boolean = true) = repeat((seconds / 0.004f).toInt()) { step(0.004f, vx, vy, it * 0.004f, 1f, linger) }
 
     private fun outside(d: Droplets) = (0 until Droplets.COUNT).count { hypot(d.x[it], d.y[it]) > 58f }
 
@@ -20,7 +20,7 @@ class DropletsTest {
         assertTrue("all lobes part", outside(d) == Droplets.COUNT)
         assertTrue("they trail behind", (0 until Droplets.COUNT).all { d.x[it] < 0f })
         assertTrue("within the window", d.x.indices.all { hypot(d.x[it], d.y[it]) < 135f })
-        d.run(2f, 0f, 0f)
+        d.run(6f, 0f, 0f)
         assertTrue("all home", d.gathered)
     }
 
@@ -30,8 +30,8 @@ class DropletsTest {
             d.run(1f, speed, 0f)
             hypot(d.x[0], d.y[0])
         }
-        assertEquals(0f, reach(40f), 0f)
-        assertTrue(reach(150f) < reach(260f) && reach(260f) < reach(420f))
+        assertEquals(0f, reach(20f), 0f)
+        assertTrue(reach(70f) < reach(120f) && reach(120f) < reach(220f))
     }
 
     @Test
@@ -41,7 +41,27 @@ class DropletsTest {
         val before = d.x[0]
         d.run(0.02f, 0f, 0f)
         assertTrue(d.x[0] > before)
-        d.run(2f, 0f, 0f)
+        d.run(6f, 0f, 0f)
+        assertTrue(d.gathered)
+    }
+
+    @Test
+    fun parted_water_lingers_then_drifts_home() {
+        val d = Droplets()
+        d.run(0.6f, 300f, 0f)
+        d.run(0.8f, 0f, 0f)
+        assertTrue("still apart", outside(d) >= 4)
+        d.run(0.9f, 0f, 0f)
+        assertTrue("on the way", !d.gathered)
+        d.run(4.5f, 0f, 0f)
+        assertTrue("home", d.gathered)
+    }
+
+    @Test
+    fun a_finished_drop_gathers_quickly() {
+        val d = Droplets()
+        d.run(0.6f, 300f, 0f)
+        d.run(1f, 0f, 0f, linger = false)
         assertTrue(d.gathered)
     }
 

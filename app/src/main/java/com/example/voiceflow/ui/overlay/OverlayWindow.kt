@@ -36,7 +36,7 @@ import com.example.voiceflow.domain.model.OverlayPosition
  */
 enum class OverlayWindowSize(val widthDp: Int, val heightDp: Int) {
     COMPACT(76, 76), // dot (18dp) or mic button (56dp); 38dp each side = exactly the dock inset
-    RECORDING(168, 400), // the sphere (116dp), its timer, and the way down when it is thrown away
+    RECORDING(200, 400), // the sphere (116dp), its timer, and the way down when it is thrown away
     MESSAGE(432, 140), // messages (≤188dp inward)
 }
 
@@ -142,7 +142,12 @@ class OverlayWindow<T>(
 
     /** Wider than usual while the sphere is dragged, for its droplets; only ever changed while it rests. */
     private var wide = false
-    private val narrow = Runnable { setWide(false) }
+    private val narrow = object : Runnable {
+        override fun run() {
+            // Not before the last droplet is home.
+            if (sphereTouch.split) handler.postDelayed(this, 250) else setWide(false)
+        }
+    }
 
     /** Read by the Compose content to align itself to the docked edge. */
     private val dockedRightState = mutableStateOf(true)
@@ -749,13 +754,13 @@ class OverlayWindow<T>(
         /** How close the resting sphere's center may come to the screen edges (below it: the timer). */
         const val SPHERE_SIDE_DP = 66
         const val SPHERE_TOP_DP = 72
-        const val SPHERE_BOTTOM_DP = 104
+        const val SPHERE_BOTTOM_DP = 116
 
         /** The sphere, the message and a fall are gone by then; the mic reappears at home. */
         const val HOME_DELAY_MS = 600L
         /** Both ways; the droplets reach 130dp from the center, plus their own size and the stretch. */
         const val DROPLETS_DP = 480
-        const val NARROW_DELAY_MS = 1_800L
+        const val NARROW_DELAY_MS = 600L
         const val CARRY_STIFFNESS = 620f
 
         /** Longer than the collapse springs in OverlayBubble. */

@@ -6,18 +6,18 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * A moving drop parts into a few organic lobes, lying close behind it with thin gaps between, and a
- * handful of small drops around them. How far they part follows the speed; slow moves keep one drop, and
- * stopping brings everything home. The lobes have weight of their own: when the drop speeds up, stops
+ * A moving drop parts into a few organic lobes and two small ones, lying close behind it with thin gaps between. How far they part follows the speed; slow moves keep one drop, and
+ * stopping brings everything home, but not at once: parted water stays apart for a while and then
+ * drifts together. The lobes have weight of their own: when the drop speeds up, stops
  * or turns they are left behind or run on for a moment, and a sharp turn parts them further. Always the same calm arrangement, turned to trail the movement.
- * Positions are relative to the drop's center, in px; [unit] is px per dp. The first [COUNT] are
- * lobes (part of the drop's outline), the rest tiny.
+ * Positions are relative to the drop's center, in px; [unit] is px per dp. All of
+ * them are part of the drop's own outline.
  */
 internal class Droplets {
-    val x = FloatArray(ALL)
-    val y = FloatArray(ALL)
-    private val vx = FloatArray(ALL)
-    private val vy = FloatArray(ALL)
+    val x = FloatArray(COUNT)
+    val y = FloatArray(COUNT)
+    private val vx = FloatArray(COUNT)
+    private val vy = FloatArray(COUNT)
 
     /** 0 = one drop, 1 = fully parted. */
     var parted = 0f
@@ -27,6 +27,8 @@ internal class Droplets {
     private var backX = 0f
     private var backY = 0f
 
+    /** Seconds the parted water still stays apart. */
+    private var hold = 0f
     private var lastX = 0f
     private var lastY = 0f
 
@@ -42,13 +44,14 @@ internal class Droplets {
         parted = 0f
         backX = 0f
         backY = 0f
+        hold = 0f
         lastX = 0f
         lastY = 0f
         gathered = true
     }
 
-    /** One small time step; ([mx], [my]) is the drop's speed on the screen in px/s, [t] its flow. */
-    fun step(h: Float, mx: Float, my: Float, t: Float, unit: Float) {
+    /** One small time step; ([mx], [my]) is the drop's speed on the screen in px/s, [t] its flow. Without [linger] it gathers at once. */
+    fun step(h: Float, mx: Float, my: Float, t: Float, unit: Float, linger: Boolean = true) {
         val speed = hypot(mx, my)
         if (gathered && speed < SLOW_DP_S * unit) return
         val u = ((speed / unit - SLOW_DP_S) / (FAST_DP_S - SLOW_DP_S)).coerceIn(0f, 1f)
@@ -60,8 +63,16 @@ internal class Droplets {
         val pushY = lastY - my
         lastX = mx
         lastY = my
-        // It takes some way to part, and a little longer to flow together.
-        parted += (goal - parted) * minOf(1f, (if (goal > parted) 13f else 4.5f) * h)
+        // Quick to part; then it stays so for a moment, and flows together slowly.
+        if (goal >= parted * 0.9f && parted > 0.1f) hold = HOLD_S else hold -= h
+        if (!linger) hold = 0f
+        if (goal > parted) {
+            parted += (goal - parted) * minOf(1f, 18f * h)
+        } else if (hold <= 0f) {
+            parted += (goal - parted) * minOf(1f, (if (linger) 1.5f else 9f) * h)
+        }
+        // While it only drifts, little draws it together.
+        val grip = if (linger && goal < parted) 0.3f else 1f
         if (speed > SLOW_DP_S * unit) {
             val turn = minOf(1f, 9f * h)
             backX += (-mx / speed - backX) * turn
@@ -71,13 +82,13 @@ internal class Droplets {
         // Parts early: already a moderate drag shows it.
         val open = parted * (1.6f - 0.6f * parted)
         var still = true
-        for (i in 0 until ALL) {
-            val breathe = 1f + 0.06f * sin(t * 2.2f + i * 1.7f)
+        for (i in 0 until COUNT) {
+            val breathe = 1f + 0.07f * sin(t * 1.7f + i * 1.7f)
             val along = ALONG[i] * breathe
             val across = ACROSS[i] * breathe
             val tx = (backX * along - backY * across) * open * full
             val ty = (backY * along + backX * across) * open * full
-            val k = STIFFNESS[i]
+            val k = STIFFNESS[i] * grip
             val c = 2f * sqrt(k)
             vx[i] += pushX * WEIGHT
             vy[i] += pushY * WEIGHT
@@ -93,28 +104,28 @@ internal class Droplets {
             }
             if (hypot(x[i], y[i]) > 1f * unit || hypot(vx[i], vy[i]) > 10f * unit) still = false
         }
-        if (still && goal == 0f && parted < 0.02f) reset() else gathered = false
+        if (still && goal < 0.01f && parted < 0.02f) reset() else gathered = false
     }
 
     companion object {
-        const val COUNT = 4
-        const val ALL = 11
+        const val COUNT = 6
         /** No part gets further from the drop's center; the window leaves room for this. */
         const val REACH_DP = 130f
+        private const val HOLD_S = 0.9f
         private const val WEIGHT = 0.35f
         private const val RADIUS_DP = 58f
-        private const val SLOW_DP_S = 50f
-        private const val FAST_DP_S = 420f
+        private const val SLOW_DP_S = 25f
+        private const val FAST_DP_S = 230f
 
         /** Radii as parts of the drop's. */
-        val SIZE = floatArrayOf(0.52f, 0.45f, 0.34f, 0.27f, 0.15f, 0.12f, 0.1f, 0.11f, 0.08f, 0.07f, 0.065f)
+        val SIZE = floatArrayOf(0.52f, 0.45f, 0.34f, 0.27f, 0.2f, 0.17f)
 
         /** Where they lie when fully parted, behind the drop and to its side, in its radii. */
-        private val ALONG = floatArrayOf(1.15f, 0.72f, 1.52f, 0.35f, 2.02f, 1.75f, 0.92f, 1.25f, 0.2f, -0.1f, 1.95f)
-        private val ACROSS = floatArrayOf(-0.42f, 0.92f, 0.44f, -1f, 0.05f, -0.85f, -1.12f, 1.08f, 1.4f, -1.28f, 0.66f)
+        private val ALONG = floatArrayOf(1.15f, 0.72f, 1.52f, 0.35f, 2f, 1.3f)
+        private val ACROSS = floatArrayOf(-0.42f, 0.92f, 0.44f, -1f, -0.2f, 1.2f)
 
         /** Small ones follow a little quicker. */
-        private val STIFFNESS = floatArrayOf(190f, 230f, 160f, 260f, 120f, 150f, 210f, 170f, 240f, 260f, 130f)
+        private val STIFFNESS = floatArrayOf(190f, 230f, 160f, 260f, 140f, 180f)
     }
 }
 
@@ -146,7 +157,7 @@ internal class LiquidContour {
         phase: Float,
         loop: (px: FloatArray, py: FloatArray, n: Int) -> Unit,
     ) {
-        var half = radius * 1.45f
+        var half = radius * 1.65f
         for (i in 0 until count) half = maxOf(half, maxOf(kotlin.math.abs(x[i]), kotlin.math.abs(y[i])) + r[i] * 1.25f + bridge)
         half += 2 * cell
         val w = (2 * half / cell).toInt() + 2
@@ -161,7 +172,7 @@ internal class LiquidContour {
                 val px = i * cell - half
                 val py = j * cell - half
                 val d = hypot(px, py)
-                var v = d - radius * (if (d > radius * 0.5f && d < radius * 1.5f) shape(px, py) else 1f)
+                var v = d - radius * (if (d > radius * 0.4f && d < radius * 1.7f) shape(px, py) else 1f)
                 for (n in 0 until count) {
                     val qx = px - x[n]
                     val qy = py - y[n]

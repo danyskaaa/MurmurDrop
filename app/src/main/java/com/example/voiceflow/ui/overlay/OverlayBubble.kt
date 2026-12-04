@@ -88,7 +88,7 @@ private val ButtonSize = 56.dp
 /** The water sphere, centered in the window, which moves clear of the edge to make room for it. */
 private val SphereSize = 116.dp
 /** Center of the timer below the sphere's center. */
-private val TimerDrop = 76.dp
+private val TimerDrop = 88.dp
 private val TimerFill = Color(0xC71C1C22)
 private val MicShade = Color(0x4D081226)
 private val SphereDanger = Color(0xFFE53935)

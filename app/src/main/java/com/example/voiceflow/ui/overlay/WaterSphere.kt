@@ -56,6 +56,9 @@ class SphereTouch {
     /** The window has room for droplets around the sphere. */
     var roomy = false
 
+    /** Told by the sphere: some of its water is still apart. */
+    var split = false
+
     /** Letting go now cancels. */
     var armed by mutableStateOf(false)
 
@@ -104,8 +107,6 @@ internal class SphereMotion {
     var flow by mutableFloatStateOf(0f)
         private set
 
-    /** Age in seconds of the latest rings, youngest first. */
-    val rings = FloatArray(RINGS) { 9f }
     var vx = 0f
         private set
     var vy = 0f
@@ -139,7 +140,6 @@ internal class SphereMotion {
         pullX = 0f
         pullY = 0f
         slosh = 0f
-        rings[0] = 0f
     }
 
     fun step(dt: Float, active: Boolean, processing: Boolean, voice: Float, touch: SphereTouch, unit: Float) {
@@ -151,7 +151,9 @@ internal class SphereMotion {
                 falling = true
                 vy = maxOf(vy, touch.throwSpeed.coerceAtMost(2200f * unit), 260f * unit)
             }
-            if (touch.roomy && !falling) droplets.step(h, touch.vx, touch.vy, flow, unit) else droplets.step(h, 0f, 0f, flow, unit)
+            val carried = touch.roomy && !falling
+            // Only a recording drop takes its time; a finished one gathers before it leaves.
+            droplets.step(h, if (carried) touch.vx else 0f, if (carried) touch.vy else 0f, flow, unit, linger = active && !processing)
             if (falling) {
                 vy += 2600f * unit * h
                 y = (y + vy * h).coerceAtMost(MAX_FALL_DP * unit)
@@ -180,26 +182,19 @@ internal class SphereMotion {
                 }
             }
         }
+        touch.split = !droplets.gathered
         fun ease(now: Float, goal: Float, rate: Float) = now + (goal - now) * (1f - kotlin.math.exp(-rate * dt))
-        val before = level
         pullX = ease(pullX, touch.pullX, 16f)
         pullY = ease(pullY, touch.pullY, 16f)
         val stir = (hypot(touch.vx, touch.vy) / (420f * unit)).coerceAtMost(1f)
         slosh = ease(slosh, stir, if (stir > slosh) 9f else 2.2f)
-        level = ease(level, voice, if (voice > level) 22f else 6f)
+        level = ease(level, voice, if (voice > level) 30f else 5f)
         star = ease(star, if (processing) 1f else 0f, 5f)
         danger = ease(danger, if (touch.armed || falling) 1f else 0f, 12f)
         flow = (flow + dt * (1f + 0.9f * level + 0.8f * star)) % 1000f
-        for (i in rings.indices) rings[i] += dt
-        // A ring for each syllable that sets in clearly.
-        if (level - before > 0.045f && level > 0.35f && rings[0] > 0.28f) {
-            for (i in rings.lastIndex downTo 1) rings[i] = rings[i - 1]
-            rings[0] = 0f
-        }
     }
 
     companion object {
-        const val RINGS = 3
         private const val FALL_S = 0.42f
         private const val MAX_FALL_DP = 120f
     }
@@ -258,15 +253,6 @@ internal fun WaterSphere(motion: SphereMotion, accent: Color, danger: Color, rad
                 rotate(-heading, at) { drawSphere(motion, at, r, r / radius, accent, danger, paths, silence(), backdrop?.layers.orEmpty(), Offset(onScreen[0] + at.x, onScreen[1] + at.y)) }
             }
         }
-        if (motion.intact < 1f) {
-            // Droplets torn off on the way down.
-            val gone = 1f - motion.intact
-            for (i in 0 until 4) {
-                val side = (i - 1.5f) * 0.5f
-                val from = Offset(at.x + side * r * (0.8f + 1.6f * gone), at.y - r * (0.5f + gone * (1.1f + 0.5f * (i % 2))))
-                drawCircle(lerp(accent, danger, motion.danger), r * (0.2f - 0.03f * i) * (0.4f + 0.6f * motion.intact), from, alpha = 0.85f)
-            }
-        }
     }
 }
 
@@ -282,7 +268,8 @@ private class SpherePaths {
 
 private fun DrawScope.drawSphere(m: SphereMotion, c: Offset, whole: Float, scale: Float, accent: Color, danger: Color, paths: SpherePaths, silence: Float, behind: List<Backdrop.Layer>, screen: Offset) {
     val t = m.flow
-    val lv = m.level
+    // Quiet speech already shows.
+    val lv = m.level.coerceIn(0f, 1f).let { it * (1.6f - 0.6f * it) }
     val pr = m.star
     // Processing: the water's color drifts between cyan and violet.
     val drift = sin(t * 1.1f)
@@ -311,13 +298,19 @@ private fun DrawScope.drawSphere(m: SphereMotion, c: Offset, whole: Float, scale
     // A puddle: always slowly changing shape; the voice swells it and drives waves around its edge.
     // Breathes while it rests, sloshes while it is moved, and reaches out towards the finger.
     val sl = m.slosh
-    val swell = 0.92f * (1f + 0.08f * lv + 0.016f * sin(t * 1.15f))
+    val swell = 0.92f * (1f + 0.13f * lv + 0.016f * sin(t * 1.15f))
     val pull = (hypot(m.pullX, m.pullY) / (whole * 0.6f)).coerceAtMost(1f) * 0.24f
     val pullAt = atan2(m.pullY, m.pullX)
     fun reach(a: Float): Float = if (pull < 0.003f) 0f else cos(a - pullAt).coerceAtLeast(0f).let { it * it * it } * pull
+    fun voiceWaves(a: Float): Float {
+        val v = lv * (
+            0.06f * sin(2 * a + t * 1.4f) + 0.14f * sin(3 * a - t * 1.9f) + 0.1f * sin(4 * a + t * 2.6f + 1f) +
+                0.08f * sin(5 * a - t * 3.4f) + 0.05f * sin(7 * a + t * 4.6f)
+            )
+        return v / (1f + 0.6f * kotlin.math.abs(v)) // the highest waves stay round
+    }
     fun shape(a: Float) = swell * (
-        1f + (0.032f + 0.03f * lv) * sin(2 * a + t * 0.9f) + (0.03f + 0.075f * lv) * sin(3 * a - t * 1.3f) +
-            (0.014f + 0.05f * lv) * sin(4 * a + t * 2.3f + 1f) + 0.045f * lv * sin(5 * a - t * 3.4f) + 0.028f * lv * sin(7 * a + t * 4.6f) +
+        1f + 0.032f * sin(2 * a + t * 0.9f) + 0.03f * sin(3 * a - t * 1.3f) + 0.014f * sin(4 * a + t * 2.3f + 1f) + voiceWaves(a) +
             0.035f * sl * sin(3 * a + t * 4.2f) + 0.022f * sl * sin(5 * a - t * 5.1f) + reach(a) +
             0.022f * pr * (cos(9 * (a - t * 0.9f)) - 1f)
         )
@@ -388,17 +381,10 @@ private fun DrawScope.drawSphere(m: SphereMotion, c: Offset, whole: Float, scale
                 (1f + 0.6f * lv) * ((0.8f - p) * 5f).coerceIn(0f, 1f)
             val from = Offset(c.x + cos(a) * r * p, c.y + sin(a) * r * p)
             val to = Offset(c.x + cos(a) * r * (p + long), c.y + sin(a) * r * (p + long))
-            val color = if (n % 3 == 0) light else Sand
+            val color = Sand
             val width = r * (0.01f + 0.011f * p)
             drawLine(color, from, to, width * 2.4f, StrokeCap.Round, alpha = (glow * 0.35f).coerceIn(0f, 1f), blendMode = BlendMode.Screen)
             drawLine(color, from, to, width, StrokeCap.Round, alpha = (glow * 0.8f).coerceIn(0f, 1f), blendMode = BlendMode.Screen)
-        }
-        // Syllables travel outwards as rings.
-        for (age in m.rings) {
-            val p = age / 0.8f
-            if (p >= 1f) continue
-            drawCircle(light, r * (0.15f + 0.65f * p), c, alpha = 0.07f * (1f - p), style = Stroke(r * 0.12f), blendMode = BlendMode.Screen)
-            drawCircle(light, r * (0.15f + 0.65f * p), c, alpha = 0.1f * (1f - p), style = Stroke(r * 0.05f), blendMode = BlendMode.Screen)
         }
         // Everything below is blurred by laying many faint shapes, each a bit narrower, on each other.
         // The rim: warm above, smoke blue below, fading inwards.
@@ -410,18 +396,6 @@ private fun DrawScope.drawSphere(m: SphereMotion, c: Offset, whole: Float, scale
             startY = c.y - r, endY = c.y + r,
         )
         for (k in 1..8) drawPath(body, rim, style = Stroke(r * 0.085f * k))
-        // Each droplet has its own light inside.
-        if (split) {
-            for (i in 0 until Droplets.COUNT) {
-                val apart = smooth((hypot(paths.dropX[i], paths.dropY[i]) - r * 0.8f) / paths.dropR[i])
-                if (apart <= 0f) continue
-                val size = paths.dropR[i]
-                val glow = Offset(c.x + paths.dropX[i], c.y + paths.dropY[i] + size * 0.35f)
-                drawCircle(Brush.radialGradient(listOf(light.copy(alpha = 0.55f * apart), light.copy(alpha = 0f)), glow, size), size, glow)
-                val glint = Offset(c.x + paths.dropX[i] - size * 0.25f, c.y + paths.dropY[i] - size * 0.3f)
-                drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.6f * apart), Color.Transparent), glint, size * 0.45f), size * 0.45f, glint)
-            }
-        }
         // Light gathered along the bottom.
         for (k in 0..8) {
             // Along the puddle's own edge, so it bends with it.
@@ -467,26 +441,8 @@ private fun DrawScope.drawSphere(m: SphereMotion, c: Offset, whole: Float, scale
     }
     // The outside melts into the screen: the contour itself is erased, less and less inwards.
     // Narrower on small lobes, or nothing would be left of them.
-    val feather = 0.022f * (1f - 0.45f * m.droplets.parted)
+    val feather = 0.022f * (1f - 0.6f * m.droplets.parted)
     for (k in 1..FEATHER) drawPath(body, Color.Black, alpha = 0.2f, style = Stroke(whole * feather * k), blendMode = BlendMode.DstOut)
-    // The tiny drops, too small for an outline: soft beads of the same water.
-    if (split) {
-        for (i in Droplets.COUNT until Droplets.ALL) {
-            val shown = smooth((m.droplets.parted - 0.2f) / 0.5f)
-            if (shown <= 0f) continue
-            val size = whole * Droplets.SIZE[i] * (0.4f + 0.6f * shown)
-            val at = Offset(c.x + m.droplets.x[i] * scale, c.y + m.droplets.y[i] * scale)
-            drawCircle(
-                Brush.radialGradient(
-                    0f to lerp(tint, Color.White, 0.25f).copy(alpha = 0.6f * shown),
-                    0.6f to tint.copy(alpha = 0.5f * shown),
-                    1f to tint.copy(alpha = 0f),
-                    center = at, radius = size * 1.25f,
-                ),
-                size * 1.25f, at,
-            )
-        }
-    }
     // Silence running out: an arc of light closes around the rim before it confirms by itself.
     if (silence > 0f) {
         drawArc(
