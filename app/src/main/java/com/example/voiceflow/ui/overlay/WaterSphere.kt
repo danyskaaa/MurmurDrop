@@ -282,14 +282,18 @@ private fun DrawScope.drawSphere(m: SphereMotion, c: Offset, whole: Float, scale
     }
     val r = whole * sqrt(1f - 0.9f * given.coerceAtMost(0.8f))
 
-    // Outline: almost a perfect ball, trembling slightly with the voice; nine turning lobes while processing.
+    // Outline: never a circle; nine turning lobes while processing.
     val body = paths.body
     body.rewind()
-    fun shape(a: Float) = 0.99f * (
-        1f + (0.005f + 0.014f * lv) * sin(3 * a + t * 2.1f) + (0.004f + 0.012f * lv) * sin(5 * a - t * 2.9f) + 0.022f * pr * (cos(9 * (a - t * 0.9f)) - 1f)
+    // A puddle: always slowly changing shape; the voice swells it and drives waves around its edge.
+    val swell = 0.92f * (1f + 0.08f * lv)
+    fun shape(a: Float) = swell * (
+        1f + (0.032f + 0.03f * lv) * sin(2 * a + t * 0.9f) + (0.03f + 0.075f * lv) * sin(3 * a - t * 1.3f) +
+            (0.014f + 0.05f * lv) * sin(4 * a + t * 2.3f + 1f) + 0.045f * lv * sin(5 * a - t * 3.4f) + 0.028f * lv * sin(7 * a + t * 4.6f) +
+            0.022f * pr * (cos(9 * (a - t * 0.9f)) - 1f)
         )
     if (split) {
-        paths.contour.trace(r, { dx, dy -> shape(atan2(dy, dx)) }, paths.dropX, paths.dropY, paths.dropR, Droplets.COUNT, whole * 0.26f, whole * 0.06f) { px, py, n ->
+        paths.contour.trace(r, { dx, dy -> shape(atan2(dy, dx)) }, paths.dropX, paths.dropY, paths.dropR, Droplets.COUNT, whole * 0.34f, whole * 0.06f, t * 1.6f) { px, py, n ->
             // Through the middles of the grid's corners, rounding them.
             body.moveTo(c.x + (px[n - 1] + px[0]) / 2f, c.y + (py[n - 1] + py[0]) / 2f)
             for (i in 0 until n) {
@@ -391,16 +395,17 @@ private fun DrawScope.drawSphere(m: SphereMotion, c: Offset, whole: Float, scale
         }
         // Light gathered along the bottom.
         for (k in 0..8) {
-            val alpha = 0.055f + 0.016f * k
-            drawArc(
+            // Along the puddle's own edge, so it bends with it.
+            val alpha = 0.04f + 0.011f * k
+            drawPath(
+                body,
                 Brush.verticalGradient(
                     0f to light.copy(alpha = 0f),
                     0.5f to lerp(light, Color.White, 0.6f).copy(alpha = alpha * 0.6f),
                     1f to Color.White.copy(alpha = alpha),
-                    startY = c.y - r * 0.05f, endY = c.y + r * 0.6f,
+                    startY = c.y - r * 0.05f, endY = c.y + r * 0.7f,
                 ),
-                0f, 180f, false, Offset(c.x - r * 0.8f, c.y - r * 0.8f), Size(r * 1.6f, r * 1.6f),
-                style = Stroke(r * (0.3f - 0.031f * k), cap = StrokeCap.Round),
+                style = Stroke(r * (0.62f - 0.04f * k)),
             )
         }
         // The horizon: a glow, warm above, melting into both halves and out towards the rim.
@@ -438,7 +443,7 @@ private fun DrawScope.drawSphere(m: SphereMotion, c: Offset, whole: Float, scale
     // The tiny drops, too small for an outline: soft beads of the same water.
     if (split) {
         for (i in Droplets.COUNT until Droplets.ALL) {
-            val shown = smooth((m.droplets.parted - 0.35f) / 0.5f)
+            val shown = smooth((m.droplets.parted - 0.2f) / 0.5f)
             if (shown <= 0f) continue
             val size = whole * Droplets.SIZE[i] * (0.4f + 0.6f * shown)
             val at = Offset(c.x + m.droplets.x[i] * scale, c.y + m.droplets.y[i] * scale)

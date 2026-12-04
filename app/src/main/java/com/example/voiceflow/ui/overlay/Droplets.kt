@@ -1,12 +1,13 @@
 package com.example.voiceflow.ui.overlay
 
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * A moving drop parts into a few rounded lobes, lying close behind it with thin gaps between, and a
- * few tiny drops around them. How far they part follows the speed; slow moves keep one drop, and
+ * A moving drop parts into a few organic lobes, lying close behind it with thin gaps between, and a
+ * handful of small drops around them. How far they part follows the speed; slow moves keep one drop, and
  * stopping brings everything home. Always the same calm arrangement, turned to trail the movement.
  * Positions are relative to the drop's center, in px; [unit] is px per dp. The first [COUNT] are
  * lobes (part of the drop's outline), the rest tiny.
@@ -47,20 +48,22 @@ internal class Droplets {
         val u = ((speed / unit - SLOW_DP_S) / (FAST_DP_S - SLOW_DP_S)).coerceIn(0f, 1f)
         val goal = u * u * (3f - 2f * u)
         // It takes some way to part, and a little longer to flow together.
-        parted += (goal - parted) * minOf(1f, (if (goal > parted) 7f else 4.5f) * h)
+        parted += (goal - parted) * minOf(1f, (if (goal > parted) 13f else 4.5f) * h)
         if (speed > SLOW_DP_S * unit) {
             val turn = minOf(1f, 9f * h)
             backX += (-mx / speed - backX) * turn
             backY += (-my / speed - backY) * turn
         }
         val full = RADIUS_DP * unit
+        // Parts early: already a moderate drag shows it.
+        val open = parted * (1.6f - 0.6f * parted)
         var still = true
         for (i in 0 until ALL) {
-            val breathe = 1f + 0.04f * sin(t * 2.2f + i * 1.7f)
+            val breathe = 1f + 0.06f * sin(t * 2.2f + i * 1.7f)
             val along = ALONG[i] * breathe
             val across = ACROSS[i] * breathe
-            val tx = (backX * along - backY * across) * parted * full
-            val ty = (backY * along + backX * across) * parted * full
+            val tx = (backX * along - backY * across) * open * full
+            val ty = (backY * along + backX * across) * open * full
             val k = STIFFNESS[i]
             val c = 2f * sqrt(k)
             vx[i] += (-k * (x[i] - tx) - c * vx[i]) * h
@@ -73,21 +76,21 @@ internal class Droplets {
     }
 
     companion object {
-        const val COUNT = 3
-        const val ALL = 6
+        const val COUNT = 4
+        const val ALL = 11
         private const val RADIUS_DP = 58f
-        private const val SLOW_DP_S = 180f
-        private const val FAST_DP_S = 950f
+        private const val SLOW_DP_S = 50f
+        private const val FAST_DP_S = 420f
 
         /** Radii as parts of the drop's. */
-        val SIZE = floatArrayOf(0.5f, 0.4f, 0.25f, 0.085f, 0.07f, 0.06f)
+        val SIZE = floatArrayOf(0.52f, 0.45f, 0.34f, 0.27f, 0.15f, 0.12f, 0.1f, 0.11f, 0.08f, 0.07f, 0.065f)
 
         /** Where they lie when fully parted, behind the drop and to its side, in its radii. */
-        private val ALONG = floatArrayOf(1.12f, 0.9f, 1.62f, 0.2f, 1.86f, 0.5f)
-        private val ACROSS = floatArrayOf(-0.5f, 0.78f, 0.26f, -1.04f, -0.36f, 1.3f)
+        private val ALONG = floatArrayOf(1.15f, 0.72f, 1.52f, 0.35f, 2.02f, 1.75f, 0.92f, 1.25f, 0.2f, -0.1f, 1.95f)
+        private val ACROSS = floatArrayOf(-0.42f, 0.92f, 0.44f, -1f, 0.05f, -0.85f, -1.12f, 1.08f, 1.4f, -1.28f, 0.66f)
 
         /** Small ones follow a little quicker. */
-        private val STIFFNESS = floatArrayOf(150f, 190f, 130f, 240f, 120f, 210f)
+        private val STIFFNESS = floatArrayOf(190f, 230f, 160f, 260f, 120f, 150f, 210f, 170f, 240f, 260f, 130f)
     }
 }
 
@@ -104,6 +107,7 @@ internal class LiquidContour {
 
     /**
      * Outline of the drop of [radius] (times [shape] by angle) at 0,0 and the [count] circles.
+     * [phase] moves the wobble of the circles, which are eggs and soft triangles rather than circles.
      * [bridge] is the gap that water still spans. [loop] gets the corners of each closed loop.
      */
     fun trace(
@@ -115,10 +119,11 @@ internal class LiquidContour {
         count: Int,
         bridge: Float,
         cell: Float,
+        phase: Float,
         loop: (px: FloatArray, py: FloatArray, n: Int) -> Unit,
     ) {
-        var half = radius * 1.15f
-        for (i in 0 until count) half = maxOf(half, maxOf(kotlin.math.abs(x[i]), kotlin.math.abs(y[i])) + r[i] + bridge)
+        var half = radius * 1.45f
+        for (i in 0 until count) half = maxOf(half, maxOf(kotlin.math.abs(x[i]), kotlin.math.abs(y[i])) + r[i] * 1.25f + bridge)
         half += 2 * cell
         val w = (2 * half / cell).toInt() + 2
         if (field.size < w * w) {
@@ -132,8 +137,13 @@ internal class LiquidContour {
                 val px = i * cell - half
                 val py = j * cell - half
                 val d = hypot(px, py)
-                var v = d - radius * (if (d > radius * 0.75f && d < radius * 1.25f) shape(px, py) else 1f)
-                for (n in 0 until count) v = smin(v, hypot(px - x[n], py - y[n]) - r[n], bridge)
+                var v = d - radius * (if (d > radius * 0.5f && d < radius * 1.5f) shape(px, py) else 1f)
+                for (n in 0 until count) {
+                    val qx = px - x[n]
+                    val qy = py - y[n]
+                    val q = hypot(qx, qy)
+                    v = smin(v, q - r[n] * (if (q > r[n] * 0.5f && q < r[n] * 1.6f) bulge(qx / q, qy / q, phase + n * 2.3f) else 1f), bridge)
+                }
                 // The frame stays outside, so every loop closes.
                 field[j * w + i] = if (i == 0 || j == 0 || i == w - 1 || j == w - 1) maxOf(v, 1f) else v
             }
@@ -201,6 +211,13 @@ internal class LiquidContour {
 
     private var px = FloatArray(256)
     private var py = FloatArray(256)
+
+    /** Two and three waves around, from the direction alone (no angle needed). */
+    private fun bulge(u: Float, v: Float, p: Float): Float {
+        val two = (u * u - v * v) * cos(p) + 2f * u * v * sin(p)
+        val three = (u * u * u - 3f * u * v * v) * sin(p * 0.7f + 1f) + (3f * u * u * v - v * v * v) * cos(p * 0.7f + 1f)
+        return 1f + 0.09f * two + 0.1f * three
+    }
 
     private fun smin(a: Float, b: Float, k: Float): Float {
         val h = maxOf(k - kotlin.math.abs(a - b), 0f) / k

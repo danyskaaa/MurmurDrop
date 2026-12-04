@@ -16,10 +16,10 @@ class DropletsTest {
     @Test
     fun lobes_trail_a_fast_drop_and_come_home() {
         val d = Droplets()
-        d.run(0.8f, 1000f, 0f)
+        d.run(0.6f, 450f, 0f) // an ordinary drag
         assertTrue("all lobes part", outside(d) == Droplets.COUNT)
         assertTrue("they trail behind", (0 until Droplets.COUNT).all { d.x[it] < 0f })
-        assertTrue("within the window", d.x.indices.all { hypot(d.x[it], d.y[it]) < 125f })
+        assertTrue("within the window", d.x.indices.all { hypot(d.x[it], d.y[it]) < 135f })
         d.run(2f, 0f, 0f)
         assertTrue("all home", d.gathered)
     }
@@ -30,13 +30,13 @@ class DropletsTest {
             d.run(1f, speed, 0f)
             hypot(d.x[0], d.y[0])
         }
-        assertEquals(0f, reach(150f), 0f)
-        assertTrue(reach(400f) < reach(650f) && reach(650f) < reach(950f))
+        assertEquals(0f, reach(40f), 0f)
+        assertTrue(reach(150f) < reach(260f) && reach(260f) < reach(420f))
     }
 
     private fun loops(x: Float): Int {
         var n = 0
-        LiquidContour().trace(58f, { _, _ -> 1f }, floatArrayOf(x), floatArrayOf(3f), floatArrayOf(16f), 1, 24f, 4.3f) { _, _, count ->
+        LiquidContour().trace(58f, { _, _ -> 1f }, floatArrayOf(x), floatArrayOf(3f), floatArrayOf(16f), 1, 24f, 4.3f, 0f) { _, _, count ->
             n++
             assertTrue(count > 4)
         }
@@ -47,12 +47,12 @@ class DropletsTest {
     fun close_drops_join_and_far_drops_part() {
         assertEquals(1, loops(0f))
         assertEquals(1, loops(78f))
-        assertEquals(2, loops(115f))
+        assertEquals(2, loops(120f))
     }
 
     @Test
     fun a_drop_inside_leaves_the_outline_round() {
-        LiquidContour().trace(58f, { _, _ -> 1f }, floatArrayOf(0f), floatArrayOf(0f), floatArrayOf(16f), 1, 24f, 4.3f) { px, py, n ->
+        LiquidContour().trace(58f, { _, _ -> 1f }, floatArrayOf(0f), floatArrayOf(0f), floatArrayOf(16f), 1, 24f, 4.3f, 0f) { px, py, n ->
             for (i in 0 until n) assertTrue(abs(hypot(px[i], py[i]) - 58f) < 0.6f)
         }
     }

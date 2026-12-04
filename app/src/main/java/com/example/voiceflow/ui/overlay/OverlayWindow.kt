@@ -306,7 +306,7 @@ class OverlayWindow<T>(
     /** Where the overlay is drawn on the screen now. */
     fun area(): Rect? {
         if (root == null) return null
-        val half = dp(if (wide) 150 else OverlayWindowSize.RECORDING.widthDp / 2)
+        val half = dp(if (wide) 170 else OverlayWindowSize.RECORDING.widthDp / 2)
         return Rect(centerX - half, centerY - half, centerX + half, centerY + maxOf(half, dp(SPHERE_BOTTOM_DP)))
     }
 
@@ -749,7 +749,7 @@ class OverlayWindow<T>(
         /** The sphere, the message and a fall are gone by then; the mic reappears at home. */
         const val HOME_DELAY_MS = 600L
         const val DROPLETS_WIDTH_DP = 400
-        const val NARROW_DELAY_MS = 1_200L
+        const val NARROW_DELAY_MS = 1_800L
         const val CARRY_STIFFNESS = 1800f
 
         /** Longer than the collapse springs in OverlayBubble. */
