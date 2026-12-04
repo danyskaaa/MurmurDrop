@@ -34,6 +34,17 @@ class DropletsTest {
         assertTrue(reach(150f) < reach(260f) && reach(260f) < reach(420f))
     }
 
+    @Test
+    fun stopping_throws_lobes_on_before_they_come_home() {
+        val d = Droplets()
+        d.run(0.6f, 450f, 0f)
+        val before = d.x[0]
+        d.run(0.02f, 0f, 0f)
+        assertTrue(d.x[0] > before)
+        d.run(2f, 0f, 0f)
+        assertTrue(d.gathered)
+    }
+
     private fun loops(x: Float): Int {
         var n = 0
         LiquidContour().trace(58f, { _, _ -> 1f }, floatArrayOf(x), floatArrayOf(3f), floatArrayOf(16f), 1, 24f, 4.3f, 0f) { _, _, count ->

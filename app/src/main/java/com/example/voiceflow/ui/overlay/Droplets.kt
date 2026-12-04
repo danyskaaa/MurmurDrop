@@ -8,7 +8,8 @@ import kotlin.math.sqrt
 /**
  * A moving drop parts into a few organic lobes, lying close behind it with thin gaps between, and a
  * handful of small drops around them. How far they part follows the speed; slow moves keep one drop, and
- * stopping brings everything home. Always the same calm arrangement, turned to trail the movement.
+ * stopping brings everything home. The lobes have weight of their own: when the drop speeds up, stops
+ * or turns they are left behind or run on for a moment, and a sharp turn parts them further. Always the same calm arrangement, turned to trail the movement.
  * Positions are relative to the drop's center, in px; [unit] is px per dp. The first [COUNT] are
  * lobes (part of the drop's outline), the rest tiny.
  */
@@ -26,6 +27,9 @@ internal class Droplets {
     private var backX = 0f
     private var backY = 0f
 
+    private var lastX = 0f
+    private var lastY = 0f
+
     /** Nothing sticks out or moves. */
     var gathered = true
         private set
@@ -38,6 +42,8 @@ internal class Droplets {
         parted = 0f
         backX = 0f
         backY = 0f
+        lastX = 0f
+        lastY = 0f
         gathered = true
     }
 
@@ -46,7 +52,14 @@ internal class Droplets {
         val speed = hypot(mx, my)
         if (gathered && speed < SLOW_DP_S * unit) return
         val u = ((speed / unit - SLOW_DP_S) / (FAST_DP_S - SLOW_DP_S)).coerceIn(0f, 1f)
-        val goal = u * u * (3f - 2f * u)
+        // 0 while going straight on, 2 when turning right back.
+        val turned = if (speed > SLOW_DP_S * unit) (1f + (mx * backX + my * backY) / speed).coerceIn(0f, 2f) else 0f
+        val goal = (u * u * (3f - 2f * u) * (1f + 0.7f * turned)).coerceAtMost(1f)
+        // Seen from the drop, its own change of speed pushes everything the other way.
+        val pushX = lastX - mx
+        val pushY = lastY - my
+        lastX = mx
+        lastY = my
         // It takes some way to part, and a little longer to flow together.
         parted += (goal - parted) * minOf(1f, (if (goal > parted) 13f else 4.5f) * h)
         if (speed > SLOW_DP_S * unit) {
@@ -66,10 +79,18 @@ internal class Droplets {
             val ty = (backY * along + backX * across) * open * full
             val k = STIFFNESS[i]
             val c = 2f * sqrt(k)
+            vx[i] += pushX * WEIGHT
+            vy[i] += pushY * WEIGHT
             vx[i] += (-k * (x[i] - tx) - c * vx[i]) * h
             vy[i] += (-k * (y[i] - ty) - c * vy[i]) * h
             x[i] += vx[i] * h
             y[i] += vy[i] * h
+            val out = hypot(x[i], y[i])
+            val limit = REACH_DP * unit
+            if (out > limit) {
+                x[i] *= limit / out
+                y[i] *= limit / out
+            }
             if (hypot(x[i], y[i]) > 1f * unit || hypot(vx[i], vy[i]) > 10f * unit) still = false
         }
         if (still && goal == 0f && parted < 0.02f) reset() else gathered = false
@@ -78,6 +99,9 @@ internal class Droplets {
     companion object {
         const val COUNT = 4
         const val ALL = 11
+        /** No part gets further from the drop's center; the window leaves room for this. */
+        const val REACH_DP = 130f
+        private const val WEIGHT = 0.35f
         private const val RADIUS_DP = 58f
         private const val SLOW_DP_S = 50f
         private const val FAST_DP_S = 420f

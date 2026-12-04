@@ -49,6 +49,10 @@ class SphereTouch {
     var vx = 0f
     var vy = 0f
 
+    /** From the drop to the finger that draws it like a magnet, px. */
+    var pullX = 0f
+    var pullY = 0f
+
     /** The window has room for droplets around the sphere. */
     var roomy = false
 
@@ -63,6 +67,8 @@ class SphereTouch {
         held = false
         vx = 0f
         vy = 0f
+        pullX = 0f
+        pullY = 0f
         armed = false
         dropped = false
         throwSpeed = 0f
@@ -105,6 +111,16 @@ internal class SphereMotion {
     var vy = 0f
         private set
     val droplets = Droplets()
+
+    /** Pull of the finger, eased. */
+    var pullX = 0f
+        private set
+    var pullY = 0f
+        private set
+
+    /** 0..1: how stirred up the water is; calms down slowly after a move. */
+    var slosh = 0f
+        private set
     private var vPresence = 0f
     private var falling = false
 
@@ -120,6 +136,9 @@ internal class SphereMotion {
         vy = 0f
         vPresence = 0f
         droplets.reset()
+        pullX = 0f
+        pullY = 0f
+        slosh = 0f
         rings[0] = 0f
     }
 
@@ -163,6 +182,10 @@ internal class SphereMotion {
         }
         fun ease(now: Float, goal: Float, rate: Float) = now + (goal - now) * (1f - kotlin.math.exp(-rate * dt))
         val before = level
+        pullX = ease(pullX, touch.pullX, 16f)
+        pullY = ease(pullY, touch.pullY, 16f)
+        val stir = (hypot(touch.vx, touch.vy) / (420f * unit)).coerceAtMost(1f)
+        slosh = ease(slosh, stir, if (stir > slosh) 9f else 2.2f)
         level = ease(level, voice, if (voice > level) 22f else 6f)
         star = ease(star, if (processing) 1f else 0f, 5f)
         danger = ease(danger, if (touch.armed || falling) 1f else 0f, 12f)
@@ -228,7 +251,7 @@ internal fun WaterSphere(motion: SphereMotion, accent: Color, danger: Color, rad
         val at = Offset(center.x + motion.x, center.y + motion.y)
         // Longer along its path the faster it moves, keeping its volume.
         val speed = hypot(motion.vx, motion.vy) / radius
-        val stretch = (speed * 0.012f).coerceAtMost(0.2f)
+        val stretch = (speed * 0.026f).coerceAtMost(0.26f) * (1f - 0.75f * motion.droplets.parted)
         val heading = if (stretch > 0.001f) atan2(motion.vy, motion.vx) * 180f / PI.toFloat() else 0f
         rotate(heading, at) {
             scale(1f + stretch, 1f - 0.6f * stretch, at) {
@@ -286,10 +309,16 @@ private fun DrawScope.drawSphere(m: SphereMotion, c: Offset, whole: Float, scale
     val body = paths.body
     body.rewind()
     // A puddle: always slowly changing shape; the voice swells it and drives waves around its edge.
-    val swell = 0.92f * (1f + 0.08f * lv)
+    // Breathes while it rests, sloshes while it is moved, and reaches out towards the finger.
+    val sl = m.slosh
+    val swell = 0.92f * (1f + 0.08f * lv + 0.016f * sin(t * 1.15f))
+    val pull = (hypot(m.pullX, m.pullY) / (whole * 0.6f)).coerceAtMost(1f) * 0.24f
+    val pullAt = atan2(m.pullY, m.pullX)
+    fun reach(a: Float): Float = if (pull < 0.003f) 0f else cos(a - pullAt).coerceAtLeast(0f).let { it * it * it } * pull
     fun shape(a: Float) = swell * (
         1f + (0.032f + 0.03f * lv) * sin(2 * a + t * 0.9f) + (0.03f + 0.075f * lv) * sin(3 * a - t * 1.3f) +
             (0.014f + 0.05f * lv) * sin(4 * a + t * 2.3f + 1f) + 0.045f * lv * sin(5 * a - t * 3.4f) + 0.028f * lv * sin(7 * a + t * 4.6f) +
+            0.035f * sl * sin(3 * a + t * 4.2f) + 0.022f * sl * sin(5 * a - t * 5.1f) + reach(a) +
             0.022f * pr * (cos(9 * (a - t * 0.9f)) - 1f)
         )
     if (split) {

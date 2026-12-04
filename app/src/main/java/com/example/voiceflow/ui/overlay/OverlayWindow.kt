@@ -339,6 +339,8 @@ class OverlayWindow<T>(
         sphereTouch.armed = false
         sphereTouch.vx = 0f
         sphereTouch.vy = 0f
+        sphereTouch.pullX = 0f
+        sphereTouch.pullY = 0f
     }
 
     /** While hidden the window must not swallow touches meant for the app below. */
@@ -585,7 +587,7 @@ class OverlayWindow<T>(
             if (!running) return
             val dt = if (lastFrame == 0L) 1f / 60f else ((frameTimeNanos - lastFrame) / 1e9f).coerceIn(0f, 0.05f)
             lastFrame = frameTimeNanos
-            // The sphere sticks to the finger and comes to rest without a bounce.
+            // The sphere is drawn after the finger with a soft lag and comes to rest without a bounce.
             val sphere = mode == Mode.CARRY || mode == Mode.PLACE
             val k = if (mode == Mode.CARRY) CARRY_STIFFNESS else SPRING_STIFFNESS
             val c = 2f * (if (sphere) 1f else SPRING_DAMPING) * kotlin.math.sqrt(k)
@@ -613,6 +615,9 @@ class OverlayWindow<T>(
             if (sphere) {
                 sphereTouch.vx = if (atRest) 0f else vx
                 sphereTouch.vy = if (atRest) 0f else vy
+                // Only a finger draws it; let go, it just glides to rest.
+                sphereTouch.pullX = if (mode == Mode.CARRY) targetX - x else 0f
+                sphereTouch.pullY = if (mode == Mode.CARRY) targetY - y else 0f
             }
             if (atRest && mode != Mode.FOLLOW) {
                 x = targetX
@@ -658,8 +663,8 @@ class OverlayWindow<T>(
             sphereTouch.roomy = false
             handler.removeCallbacks(narrow)
         }
-        params.width = (dp(if (wide) DROPLETS_WIDTH_DP else target.widthDp) + 1) and 1.inv()
-        params.height = (dp(target.heightDp) + 1) and 1.inv()
+        params.width = (dp(if (wide) DROPLETS_DP else target.widthDp) + 1) and 1.inv()
+        params.height = (dp(if (wide) DROPLETS_DP else target.heightDp) + 1) and 1.inv()
     }
 
     /** Immediate placement at the docked position, center clamped to the screen. */
@@ -748,9 +753,10 @@ class OverlayWindow<T>(
 
         /** The sphere, the message and a fall are gone by then; the mic reappears at home. */
         const val HOME_DELAY_MS = 600L
-        const val DROPLETS_WIDTH_DP = 400
+        /** Both ways; the droplets reach 130dp from the center, plus their own size and the stretch. */
+        const val DROPLETS_DP = 480
         const val NARROW_DELAY_MS = 1_800L
-        const val CARRY_STIFFNESS = 1800f
+        const val CARRY_STIFFNESS = 620f
 
         /** Longer than the collapse springs in OverlayBubble. */
         const val SHRINK_DELAY_MS = 850L
